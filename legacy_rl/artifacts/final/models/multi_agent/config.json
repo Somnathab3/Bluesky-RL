@@ -1,0 +1,45 @@
+{
+  "id": "tqc-c4-100k-zero-shot",
+  "algorithm": "TQC",
+  "algorithm_module": "sb3_contrib",
+  "policy_class": "MultiInputPolicy",
+  "execution_mode": "decentralized_parameter_sharing_zero_shot",
+  "checkpoint": "../single_agent/tqc_c4_100k.zip",
+  "normalization": "../single_agent/tqc_c4_100k_vecnorm.pkl",
+  "note": "No separate multi-agent weights file. This is the identical single-agent tqc-c4-100k checkpoint, deployed decentralized: one shared policy queried independently per aircraft's own local observation, with no multi-agent-specific training.",
+  "environment": {
+    "factory": "competition_agent.inference.env_factory.build_ma_env",
+    "env_class": "competition_agent.multiagent.env.MultiAgentMarginEnv",
+    "base_env": "bluesky_zoo.competition.competition.CompetitionZooEnv",
+    "n_agents": 10,
+    "n_obstacles": 5,
+    "max_intruders": 10,
+    "scripted_intruders": 0,
+    "note": "MultiAgentMarginEnv overrides only observation/reward hooks, reusing the exact SA C2 local MDP so the checkpoint's expected input shape (10 traffic slots) is matched. _update_metrics/_get_info/termination are inherited unchanged from CompetitionZooEnv -- the official multi-agent scoring path is untouched. Raw CompetitionZooEnv presents only 9 intruder slots (n_agents-1) via a different observation builder and is NOT directly compatible with this checkpoint."
+  },
+  "action_space": {
+    "shape": [
+      2
+    ],
+    "low": [
+      -1.0,
+      -1.0
+    ],
+    "high": [
+      1.0,
+      1.0
+    ],
+    "components": [
+      "heading",
+      "speed"
+    ]
+  },
+  "deterministic_inference": true,
+  "superseded_entry": {
+    "id": "tqc-v1-c2-zero-shot",
+    "checkpoint": "../single_agent/tqc_v1_c2.zip",
+    "normalization": "../single_agent/tqc_v1_c2_vecnorm.pkl",
+    "note": "No separate multi-agent weights file. This is the identical single-agent tqc-v1-c2 checkpoint, deployed decentralized: one shared policy queried independently per aircraft's own local observation, with no multi-agent-specific training.",
+    "note_superseded": "Superseded 2026-10-06; retained for rollback."
+  }
+}

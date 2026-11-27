@@ -1,0 +1,36 @@
+[project]
+name = "atc-v2"
+version = "0.1.0"
+description = "BlueSky-Gym ATC RL competition entry: planner-distilled RL network (892/1000 clean on official seed 42)"
+requires-python = ">=3.10"
+dependencies = [
+    "torch",
+    "gymnasium",
+    "stable-baselines3",
+    "sb3-contrib>=2.9.0",
+    "numpy < 2.4.0",
+    "pandas",
+    "pyarrow",
+    "bluesky-simulator>=1.0.7",
+    "shapely>=2.1.2",
+    "pettingzoo>=1.26.1",
+    "pygame",
+    "pyqt6",
+    "rtree",
+    "scipy",
+    "matplotlib",
+    "pillow",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["atc_agent*", "bluesky_gym*", "bluesky_zoo*", "core*", "scripts*"]

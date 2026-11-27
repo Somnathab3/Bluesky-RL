@@ -1,0 +1,176 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-10-06",
+  "note": "Canonical registry consumed by competition_agent/inference/registry.py. The shipped entry for BOTH tracks is tqc-c4-100k with inference-time hazard inflation at obstacle 2.0 NM, traffic 1.0 NM and an angular cone margin of 2.0 NM. The checkpoint is unchanged; the margins are read here and applied by competition_entry.policy.load_final_policy. Set them to 0.0 to ship the un-inflated policy.",
+  "single_agent": {
+    "name": "final_sa",
+    "id": "tqc-c4-100k",
+    "algorithm": "TQC",
+    "algorithm_module": "sb3_contrib",
+    "selection_rationale": "Best of 31 evaluated checkpoints on the official seed-42 protocol (pinned manifest 704a84c8, verified byte-identical to the official sequential harness over 100 episodes). 655/1000 clean episodes vs 580 for tqc-v1-c2; paired McNemar p=1.7e-9 (116 fixed, 41 broken). Improves intrusion_events, intrusion_time, restricted_area_events, time_in_restricted_area and flight_time; REGRESSES sector containment (sector_exit_events 0.039 -> 0.060, time_outside_sector 5.6 -> 11.9 s). Caveat: 655 is a single-checkpoint spike (neighbours 648/645/644, binomial SE +/-15) and was selected against this same seed, so it carries selection bias; the multi-agent result below was measured out-of-selection.",
+    "checkpoint": "artifacts/final/models/single_agent/tqc_c4_100k.zip",
+    "checkpoint_sha256": "371794c26b318a66bb51931d18b18e65dcb8e09a6416b7e32343371b64a39508",
+    "normalization": "artifacts/final/models/single_agent/tqc_c4_100k_vecnorm.pkl",
+    "normalization_sha256": "8eb5870dbd0347e3f461d6edc91b84bf8f863fb1484303425bfb43a6ee335267",
+    "normalization_settings": {
+      "norm_obs": false,
+      "norm_reward": true,
+      "note": "norm_obs=False: VecNormalize.normalize_obs() is an identity transform for this checkpoint. Still loaded and applied for correctness in case a future checkpoint sets norm_obs=True. norm_reward is forced False at inference regardless of the pickled value; reward is never fed to the policy."
+    },
+    "environment": {
+      "factory": "competition_agent.inference.env_factory.build_sa_env",
+      "env_class": "competition_agent.curriculum.margin_reward.MarginRewardEnv",
+      "wraps": "bluesky_gym.envs.competition_env.CompetitionEnv",
+      "max_intruders": 10,
+      "n_intruders": 10,
+      "n_obstacles": 5,
+      "reward_config": "competition_agent.curriculum.config.RewardConfig (defaults)",
+      "note": "MarginRewardEnv is the exact env train_fixed_curriculum.py used to train the C2 checkpoint (max_intruders=10 passed explicitly, overriding the class default of 15). scripts/evaluate_competition.py previously wired AbsoluteSpeedRewardEnv here, which is a DIFFERENT env class the checkpoint was never trained on -- fixed as part of this cleanup."
+    },
+    "observation_adapter": "none (native Dict observation space consumed directly by the SB3 MultiInputPolicy)",
+    "action_space": {
+      "shape": [
+        2
+      ],
+      "low": [
+        -1.0,
+        -1.0
+      ],
+      "high": [
+        1.0,
+        1.0
+      ],
+      "components": [
+        "heading",
+        "speed"
+      ]
+    },
+    "deterministic_inference": true,
+    "official_result": "artifacts/final/results/single_agent/official_seed42_1000_c4_100k.csv",
+    "official_summary": "artifacts/final/results/single_agent/official_seed42_1000_c4_100k_summary.json",
+    "source_run_directory": "runs/c4_full_20260912_102354",
+    "pareto_alternative": {
+      "id": "tqc-v2-c2hard",
+      "algorithm": "TQC",
+      "checkpoint": "runs/20260814_151227_tqc_c2_hard/C2HARD/final.zip",
+      "checkpoint_sha256": "0fdcd31ed440a538038c5fcb42d079dc90c35ae717865c5aa41dc182f710e06c",
+      "normalization": "runs/20260814_151227_tqc_c2_hard/C2HARD/final_vecnorm.pkl",
+      "normalization_sha256": "81da535f8316dae007e306ddad29e1939c8df9f03fece4da094c3f70cc01fd9b",
+      "note": "Not shipped as the final policy. Faster flight time and better sector containment, but 44% more intrusion time and 78% more obstacle exposure than tqc-v1-c2. Kept for documented trade-off comparison only."
+    },
+    "lineage": "tqc-v1-c2 (C2) -> C3 @825k -> C4 @100k; warm-started continuation, same 241-d observation and same [135,165] m/s speed envelope",
+    "superseded_entry": {
+      "id": "tqc-v1-c2",
+      "checkpoint": "artifacts/final/models/single_agent/tqc_v1_c2.zip",
+      "checkpoint_sha256": "0e974a2d81d985a32f20d4bc21ca5012fb1c2b8734f858889763795376adb326",
+      "normalization": "artifacts/final/models/single_agent/tqc_v1_c2_vecnorm.pkl",
+      "normalization_sha256": "299f1f994a160731817af1d0c26dd5b6c6244d7a8161f3a26dfa39c229372afe",
+      "official_result": "artifacts/final/results/single_agent/official_seed42_1000.csv",
+      "official_summary": "artifacts/final/results/single_agent/summary.json",
+      "source_run_directory": "runs/20260814_010052_tqc_fixed_curriculum",
+      "selection_rationale": "Best balanced completion/safety profile of all six frozen SA C2 baselines on the official 1000-episode seed-42 protocol (reports/SA_C2_FROZEN_BASELINES.json): 0.992 completion, lowest intrusion time (9.2s) and sector-exit time (5.6s) among completion-competitive algorithms. TQC-v2 C2HARD is faster but has 44% more intrusion time and 78% more obstacle exposure; retained as a documented Pareto alternative.",
+      "note": "Superseded 2026-10-06. Beaten by tqc-c4-100k on both tracks on the official seed-42 protocol. Files remain on disk and in git history for rollback.",
+      "included_in_repo": false,
+      "availability": "Not shipped in this distribution. Retained in the working repository and in git history for rollback."
+    },
+    "inference_margins": {
+      "obs_nm": 2.0,
+      "traffic_nm": 1.0,
+      "sector_nm": 0.0,
+      "rationale": "Inference-time hazard inflation, applied as a pure observation transform between the environment and the actor: obstacle 2.0 NM and traffic 1.0 NM as distance offsets, plus a 2.0 NM ANGULAR margin that widens the collision cone by inflating the protected radius from R to R+m in mu = angle(v,r) - arcsin(R/d). The checkpoint, environment, scenario stream and scoring layer are unchanged. At zero margin the transform is the identity and reproduces the un-inflated baseline bit-for-bit, which every run gates on before its result is accepted.",
+      "caveats": [
+        "The angular margin is the one that matters. Unlike the distance offset on dcpa, which shifts every intruder equally regardless of range, it scales with proximity. On multi-agent, where both aircraft run this policy and therefore both widen, separation events fall from 94 to 14 (-85%) and intrusion time from 2108 s to 516 s (-75%). Single-agent gains less (190 to 157) because the scripted intruders do not reciprocate.",
+        "Selection: the margin family was chosen on development seed 2042 and the angular margin was pre-registered there before any seed-42 run. It then led on seed 42 as well, which is the first time in this entry that a pre-registered pick did so.",
+        "Neither violation-free gain is statistically significant: McNemar p = 0.233 single-agent (745 against 736, 27 fixed and 18 broken) and p = 0.712 multi-agent (8885 against 8874). The case rests on the separation channel, not on the composite count.",
+        "Costs. Single-agent sector time rises 22% (22,388 to 27,406 s) and restricted-area events 56 to 69; multi-agent is far cheaper, with sector time up 2.6% and both restricted entries and sector exits slightly DOWN. Flight time rises 0.3% multi-agent.",
+        "Against the eight scored metrics the entry is better than the un-inflated checkpoint on separation and restricted-area exposure and worse on sector containment, flight time and completion. The choice rests on EUROCONTROL ESARR 2, under which severity is built from risk of collision or proximity, so separation and infringement outrank coordination and efficiency. The competition publishes no weighting, so this is our judgement and is argued in the report rather than assumed.",
+        "This is a trained policy plus a hand-chosen inference-time margin, which is a different kind of claim from a trained policy alone, even though the observation is an explicitly open design surface and every command still comes from the actor.",
+        "Every figure here was measured on THIS path - margins read from this file and applied by competition_entry.policy.load_final_policy - and reproduced by scripts/verify_shipped_entry.py. An earlier draft quoted 746 and 8895, taken from scripts/_inflate_gated.py, which skips delegation when a cone margin is set and runs the obstacle margin in float64; under NumPy's weak promotion that ~1e-7 difference moved about 1% of episode outcomes. Never quote a gated-transform number as a shipped figure."
+      ],
+      "cone_nm": 2.0
+    }
+  },
+  "multi_agent": {
+    "name": "final_ma",
+    "id": "tqc-c4-100k-zero-shot",
+    "algorithm": "TQC",
+    "algorithm_module": "sb3_contrib",
+    "execution_mode": "decentralized_parameter_sharing_zero_shot",
+    "selection_rationale": "Same checkpoint as single_agent, deployed decentralized with parameter sharing (one shared actor queried per aircraft on its own local observation; no MA-specific training, no cross-agent information). Measured on the official MA harness (competition_entry/evaluate.py --env ma, seed 42, 1000 scenarios x 10 aircraft = 10000 agent-episodes) on 2026-10-06: clean agent-episodes 75.1% -> 82.4% vs tqc-v1-c2, intrusion_time 1.099 -> 0.357 s (-68%), time_in_restricted_area 9.00 -> 5.73 s (-36%), completion flat at 0.991. Sector containment regresses (sector_exit_events 0.0241 -> 0.0337), the same regression seen in SA. This was the checkpoint's first contact with the MA protocol, so the MA result is free of the selection bias affecting the SA number. CTDE alternatives remain unshipped: MAPPO and MATQC-v2 reach 0.19 NM and 0.28 NM minimum pairwise separation against a 5 NM threshold (reports/MULTI_AGENT_CTDE_AUDIT.md). Arms are not paired: the official protocol's RNG stream is perturbed by policy behaviour, so this is an unpaired comparison of marginal means at n=10000.",
+    "checkpoint": "artifacts/final/models/single_agent/tqc_c4_100k.zip",
+    "checkpoint_sha256": "371794c26b318a66bb51931d18b18e65dcb8e09a6416b7e32343371b64a39508",
+    "normalization": "artifacts/final/models/single_agent/tqc_c4_100k_vecnorm.pkl",
+    "normalization_sha256": "8eb5870dbd0347e3f461d6edc91b84bf8f863fb1484303425bfb43a6ee335267",
+    "environment": {
+      "factory": "competition_agent.inference.env_factory.build_ma_env",
+      "env_class": "competition_agent.multiagent.env.MultiAgentMarginEnv",
+      "wraps": "bluesky_zoo.competition.competition.CompetitionZooEnv",
+      "n_agents": 10,
+      "n_obstacles": 5,
+      "max_intruders": 10,
+      "reward_config": "competition_agent.curriculum.config.RewardConfig (defaults)",
+      "note": "MultiAgentMarginEnv overrides only the observation/reward hooks (reusing the exact SA C2 local MDP so the frozen checkpoint's input shape matches) while inheriting _update_metrics/_get_info/termination unchanged from CompetitionZooEnv -- the official multi-agent scoring path is untouched. Raw CompetitionZooEnv would present 9 intruder slots (n_agents-1) via a different observation builder incompatible with the checkpoint's 10-slot trained input shape."
+    },
+    "observation_adapter": "competition_agent.multiagent.evaluation._predict (batches per-agent local Dict observations; deterministic=True)",
+    "n_agents": 10,
+    "deterministic_inference": true,
+    "official_result": "artifacts/final/results/multi_agent/official_seed42_1000_c4_100k.csv",
+    "official_summary": "artifacts/final/results/multi_agent/official_seed42_1000_c4_100k_summary.json",
+    "source_run_directory": "runs/c4_full_20260912_102354",
+    "research_alternatives_not_shipped": [
+      {
+        "id": "mappo-250k-pilot-fixed",
+        "algorithm": "MAPPO (CTDE, centralized critic + shared actor)",
+        "checkpoint": "bin/runs_archive_20260924/Old_Runs/multiagent_mappo/20260816_mappo_250k_pilot_fixed/final.pt",
+        "status": "stabilized training dynamics, but minimum pairwise separation 0.19 NM -- below the 5 NM threshold; not adopted",
+        "report": "reports/MULTI_AGENT_CTDE_AUDIT.md",
+        "checkpoint_sha256": "c05741a768d4db187a4e4ba25cc7150addfc625ca2f3750d59625d44b2d796e7",
+        "note": "Archived 2026-09-24 out of runs/ into bin/runs_archive_20260924/. Retained because reports/MULTI_AGENT_CTDE_AUDIT.md cites its measured separation; not shipped and not on the competition path.",
+        "included_in_repo": false,
+        "availability": "Archived 2026-09-24 under bin/runs_archive_20260924/ in the working repository; not shipped in this distribution. The measurements it backs are in reports/MULTI_AGENT_CTDE_AUDIT.md."
+      },
+      {
+        "id": "matqc-v2-1m-seed1001-step500000",
+        "algorithm": "MATQC (CTDE, centralized quantile critic + actor-gradient isolation fix)",
+        "checkpoint": "bin/runs_archive_20260924/Old_Runs/multiagent_matqc/20260818_matqc_v2_1m_seed1001/candidates/step_500000.pt",
+        "checkpoint_sha256": "11a424b0d87b698de72e1dd207a38e33a7aace8d4da78c4f1e82d31654832752",
+        "status": "training stalled at 500k/1,000,000 target transitions (no active process); dev-scale (100-scenario) validation shows 0.99 completion but minimum pairwise separation only 0.28 NM -- below the 5 NM threshold; not adopted. metric_scope explicitly marked development-only in its own summary.json.",
+        "report": "reports/MULTI_AGENT_CTDE_AUDIT.md",
+        "note": "Archived 2026-09-24 out of runs/ into bin/runs_archive_20260924/. Retained because reports/MULTI_AGENT_CTDE_AUDIT.md cites its measured separation; not shipped and not on the competition path.",
+        "included_in_repo": false,
+        "availability": "Archived 2026-09-24 under bin/runs_archive_20260924/ in the working repository; not shipped in this distribution. The measurements it backs are in reports/MULTI_AGENT_CTDE_AUDIT.md."
+      }
+    ],
+    "superseded_entry": {
+      "id": "tqc-v1-c2-zero-shot",
+      "checkpoint": "artifacts/final/models/single_agent/tqc_v1_c2.zip",
+      "checkpoint_sha256": "0e974a2d81d985a32f20d4bc21ca5012fb1c2b8734f858889763795376adb326",
+      "normalization": "artifacts/final/models/single_agent/tqc_v1_c2_vecnorm.pkl",
+      "normalization_sha256": "299f1f994a160731817af1d0c26dd5b6c6244d7a8161f3a26dfa39c229372afe",
+      "official_result": "artifacts/final/results/multi_agent/official_seed42_1000.csv",
+      "official_summary": "artifacts/final/results/multi_agent/summary.json",
+      "source_run_directory": "runs/20260814_010052_tqc_fixed_curriculum",
+      "selection_rationale": "No CTDE-trained multi-agent policy (MAPPO or MATQC) currently clears a usable safety bar: MAPPO's stabilized pilot and MATQC-v2's improved (but incomplete, 500k/1M-step) pilot both fall well short of the 5 NM legal separation threshold (0.19 NM and 0.28 NM minimum pairwise separation respectively), per reports/MULTI_AGENT_CTDE_AUDIT.md. That report's own conclusion, confirmed by reports/MULTI_AGENT_ZERO_SHOT_ANALYSIS.md, is that the frozen single-agent TQC-v1 C2 policy deployed decentralized (one shared policy, queried independently per aircraft's own local observation, no MA-specific training) remains the safest available multi-agent-capable policy by a wide margin (~4.05 NM minimum separation). This choice was confirmed with the user during this cleanup. The checkpoint is identical to single_agent.checkpoint above -- there is no separate MA-specific weights file.",
+      "note": "Superseded 2026-10-06 by tqc-c4-100k deployed decentralized. Retained for rollback.",
+      "included_in_repo": false,
+      "availability": "Not shipped in this distribution. Retained in the working repository and in git history for rollback."
+    },
+    "research_alternatives_note": "Rejected CTDE experiments, kept for the audit trail. resolve_entry validates only the shipped checkpoint, so these paths are checked by tests/test_final_model_registry.py instead.",
+    "inference_margins": {
+      "obs_nm": 2.0,
+      "traffic_nm": 1.0,
+      "sector_nm": 0.0,
+      "rationale": "Inference-time hazard inflation, applied as a pure observation transform between the environment and the actor: obstacle 2.0 NM and traffic 1.0 NM as distance offsets, plus a 2.0 NM ANGULAR margin that widens the collision cone by inflating the protected radius from R to R+m in mu = angle(v,r) - arcsin(R/d). The checkpoint, environment, scenario stream and scoring layer are unchanged. At zero margin the transform is the identity and reproduces the un-inflated baseline bit-for-bit, which every run gates on before its result is accepted.",
+      "caveats": [
+        "The angular margin is the one that matters. Unlike the distance offset on dcpa, which shifts every intruder equally regardless of range, it scales with proximity. On multi-agent, where both aircraft run this policy and therefore both widen, separation events fall from 94 to 14 (-85%) and intrusion time from 2108 s to 516 s (-75%). Single-agent gains less (190 to 157) because the scripted intruders do not reciprocate.",
+        "Selection: the margin family was chosen on development seed 2042 and the angular margin was pre-registered there before any seed-42 run. It then led on seed 42 as well, which is the first time in this entry that a pre-registered pick did so.",
+        "Neither violation-free gain is statistically significant: McNemar p = 0.233 single-agent (745 against 736, 27 fixed and 18 broken) and p = 0.712 multi-agent (8885 against 8874). The case rests on the separation channel, not on the composite count.",
+        "Costs. Single-agent sector time rises 22% (22,388 to 27,406 s) and restricted-area events 56 to 69; multi-agent is far cheaper, with sector time up 2.6% and both restricted entries and sector exits slightly DOWN. Flight time rises 0.3% multi-agent.",
+        "Against the eight scored metrics the entry is better than the un-inflated checkpoint on separation and restricted-area exposure and worse on sector containment, flight time and completion. The choice rests on EUROCONTROL ESARR 2, under which severity is built from risk of collision or proximity, so separation and infringement outrank coordination and efficiency. The competition publishes no weighting, so this is our judgement and is argued in the report rather than assumed.",
+        "This is a trained policy plus a hand-chosen inference-time margin, which is a different kind of claim from a trained policy alone, even though the observation is an explicitly open design surface and every command still comes from the actor.",
+        "Every figure here was measured on THIS path - margins read from this file and applied by competition_entry.policy.load_final_policy - and reproduced by scripts/verify_shipped_entry.py. An earlier draft quoted 746 and 8895, taken from scripts/_inflate_gated.py, which skips delegation when a cone margin is set and runs the obstacle margin in float64; under NumPy's weak promotion that ~1e-7 difference moved about 1% of episode outcomes. Never quote a gated-transform number as a shipped figure."
+      ],
+      "cone_nm": 2.0
+    }
+  }
+}

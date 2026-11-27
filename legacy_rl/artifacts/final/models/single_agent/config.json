@@ -1,0 +1,60 @@
+{
+  "id": "tqc-c4-100k",
+  "algorithm": "TQC",
+  "algorithm_module": "sb3_contrib",
+  "policy_class": "MultiInputPolicy",
+  "environment": {
+    "factory": "competition_agent.inference.env_factory.build_sa_env",
+    "env_class": "competition_agent.curriculum.margin_reward.MarginRewardEnv",
+    "base_env": "bluesky_gym.envs.competition_env.CompetitionEnv (CompetitionEnv-v0)",
+    "n_intruders": 10,
+    "n_obstacles": 5,
+    "max_intruders": 10,
+    "action_frequency": 10,
+    "episode_time_limit_s": 3000.0,
+    "intrusion_distance_nm": 5.0,
+    "distance_margin_km": 5.0
+  },
+  "action_space": {
+    "shape": [
+      2
+    ],
+    "low": [
+      -1.0,
+      -1.0
+    ],
+    "high": [
+      1.0,
+      1.0
+    ],
+    "components": [
+      "heading",
+      "speed"
+    ]
+  },
+  "observation_space": {
+    "type": "gymnasium.spaces.Dict",
+    "flat_size": 241,
+    "traffic_slots": 10,
+    "obstacle_slots": 5,
+    "sector_boundary_points": 12
+  },
+  "normalization": {
+    "file": "tqc_c4_100k_vecnorm.pkl",
+    "norm_obs": false,
+    "norm_reward": true,
+    "clip_obs": 10.0,
+    "clip_reward": 10.0,
+    "gamma": 0.995,
+    "note": "norm_obs=False confirmed by direct pickle inspection for this checkpoint (identity transform). Loaded and applied at inference regardless, for correctness. norm_reward is forced False at inference time."
+  },
+  "training": {
+    "curriculum": "C0 -> C1 -> C15 -> C2 (tqc-v1-c2) -> C3 safety-hierarchy continuation -> C4 consolidation",
+    "trainer": "competition_entry/train_c4.py (warm-started from runs/c3_full_20260911_235744/c3_step_825000.zip)",
+    "run_directory": "runs/c4_full_20260912_102354",
+    "step": 100000,
+    "reward_config": "competition_agent.curriculum.config.RewardConfig (defaults, gamma=0.995)",
+    "note": "Same 241-d observation space, same [135,165] m/s speed envelope and same action mapping as tqc-v1-c2; no MDP change across the lineage."
+  },
+  "deterministic_inference": true
+}

@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scenario Studio</title>
+<style>
+:root {
+  --bg:#12151a; --panel:#1a1f27; --line:#2b323c; --ink:#eef1f5; --ink2:#aeb7c3;
+  --ink3:#7d8794; --accent:#6ea3f5; --sector:#4cc08a; --area:#e0a83c;
+  --bad:#f07a63; --ac:#6ea3f5;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+     font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
+     display:flex;height:100vh;overflow:hidden}
+#side{width:310px;flex:none;background:var(--panel);border-right:1px solid var(--line);
+      padding:18px;overflow-y:auto}
+#stage{flex:1;min-width:0;position:relative;display:flex;align-items:center;
+       justify-content:center}
+canvas{background:#0d1014;border-radius:4px;cursor:crosshair;touch-action:none}
+h1{font-size:16px;margin:0 0 4px;letter-spacing:-.01em}
+.sub{color:var(--ink3);font-size:12px;margin-bottom:18px}
+h2{font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--ink3);
+   margin:20px 0 8px;font-weight:600}
+button{font:inherit;font-size:13px;background:#232935;color:var(--ink);
+       border:1px solid var(--line);border-radius:4px;padding:7px 11px;cursor:pointer;
+       width:100%;text-align:left;margin-bottom:6px}
+button:hover{border-color:var(--ink3)}
+button.on{background:var(--accent);border-color:var(--accent);color:#0d1014;font-weight:600}
+button.go{background:var(--sector);border-color:var(--sector);color:#0d1014;
+          font-weight:600;text-align:center}
+button:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:6px}
+.row button{margin-bottom:6px}
+.k{font-family:var(--mono);font-size:11px;color:var(--ink3)}
+#warn{margin-top:14px;font-size:12px;color:var(--area);line-height:1.5}
+#warn div{margin-bottom:5px}
+#err{margin-top:14px;font-size:12px;color:var(--bad)}
+table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}
+td{padding:3px 0;border-bottom:1px solid var(--line)}
+td:last-child{text-align:right;font-family:var(--mono)}
+.note{background:#1d2430;border:1px solid var(--line);border-radius:4px;
+      padding:11px 12px;font-size:12px;color:var(--ink2);margin-top:16px}
+</style>
+</head>
+<body>
+<div id="side">
+  <h1>Scenario Studio</h1>
+  <div class="sub">Draw a scenario, fly the shipped policy through it.</div>
+
+  <h2>Draw</h2>
+  <button id="m-sector" class="on">1 &nbsp;Sector boundary</button>
+  <button id="m-area">2 &nbsp;Restricted area</button>
+  <button id="m-ac">3 &nbsp;Aircraft: start, then goal</button>
+  <div class="row">
+    <button id="close">Close polygon</button>
+    <button id="undo">Undo</button>
+  </div>
+  <button id="clear">Clear all</button>
+  <button id="preset">Drop a trained-size sector</button>
+  <div class="row">
+    <button id="gen">Generate a real one</button>
+    <button id="gen-ac">&hellip; with aircraft</button>
+  </div>
+  <div class="k" id="genseed" style="margin:-2px 0 6px">from the training generator</div>
+
+  <h2>Scenario</h2>
+  <table id="counts"></table>
+
+  <h2>Run</h2>
+  <button id="run" class="go">Fly it</button>
+  <button id="dl" disabled>Download run</button>
+  <div id="err"></div>
+  <div id="warn"></div>
+
+  <h2>Result</h2>
+  <table id="result"><tr><td class="k">nothing flown yet</td><td></td></tr></table>
+
+  <div class="note">
+    The policy was trained on a narrow envelope: five areas, 15,000&ndash;23,000 NM&sup2;
+    sector, goals 100&ndash;170 NM out, aircraft starting 10 NM apart. Draw outside
+    that and the behaviour is out of distribution &mdash; interesting to watch,
+    but not evidence about performance either way.
+  </div>
+</div>
+
+<div id="stage"><canvas id="cv" width="880" height="880"></canvas></div>
+
+<script>
+const NM_SPAN = 420;               // canvas covers +/- 210 NM around the centre
+const REACH_NM = 243;              // 150 m/s for the whole 3000 s budget
+const LEG_BAND = [50, 95];         // measured from the generator, not its
+const SECTOR_BAND = [15000, 18600];  // constructor -- see scenario_studio.py
+const AREA_BAND = [5, 2600];
+const area = p => { let s=0; for (let i=0;i<p.length;i++){ const q=p[(i+1)%p.length];
+                    s += p[i][0]*q[1] - q[0]*p[i][1]; } return Math.abs(s)/2; };
+const legOK = d => d > REACH_NM ? 'bad' : (d < LEG_BAND[0] || d > LEG_BAND[1]) ? 'warn' : 'ok';
+const COL = {ok:'#4cc08a', warn:'#e0a83c', bad:'#f07a63'};
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+let mode = 'sector';
+let sector = [], obstacles = [], current = [], agents = [], pendingStart = null;
+let tracks = null, frame = 0, timer = null, lastRun = null;
+
+const px = p => [cv.width/2 + p[1]*cv.width/NM_SPAN, cv.height/2 - p[0]*cv.height/NM_SPAN];
+const nm = (x,y) => [(cv.height/2 - y)*NM_SPAN/cv.height, (x - cv.width/2)*NM_SPAN/cv.width];
+
+function setMode(m){
+  mode = m;
+  for (const [id,v] of [['m-sector','sector'],['m-area','area'],['m-ac','ac']])
+    document.getElementById(id).classList.toggle('on', v===m);
+  if (m !== 'area') { if (current.length>2) obstacles.push(current); current = []; }
+  draw();
+}
+document.getElementById('m-sector').onclick = ()=>setMode('sector');
+document.getElementById('m-area').onclick   = ()=>setMode('area');
+document.getElementById('m-ac').onclick     = ()=>setMode('ac');
+
+cv.addEventListener('pointerdown', e => {
+  const r = cv.getBoundingClientRect();
+  const p = nm((e.clientX-r.left)*cv.width/r.width, (e.clientY-r.top)*cv.height/r.height);
+  if (mode === 'sector') sector.push(p);
+  else if (mode === 'area') current.push(p);
+  else {
+    if (!pendingStart) pendingStart = p;
+    else { agents.push({start: pendingStart, goal: p}); pendingStart = null; }
+  }
+  tracks = null; draw();
+});
+
+document.getElementById('close').onclick = () => {
+  if (mode === 'area' && current.length > 2) { obstacles.push(current); current = []; }
+  draw();
+};
+document.getElementById('undo').onclick = () => {
+  if (mode === 'sector') sector.pop();
+  else if (mode === 'area') { if (current.length) current.pop(); else obstacles.pop(); }
+  else { if (pendingStart) pendingStart = null; else agents.pop(); }
+  tracks = null; draw();
+};
+document.getElementById('preset').onclick = () => {
+  // 138 NM square = 19,044 NM^2, the middle of the trained band
+  const h = 69;
+  sector = [[h,-h],[h,h],[-h,h],[-h,-h]];
+  tracks = null; setMode('area'); draw();
+};
+let genSeed = 0;
+async function generate(withAircraft){
+  genSeed += 1;
+  const err = document.getElementById('err');
+  err.textContent = '';
+  try {
+    const r = await fetch(`/generate?seed=${genSeed}&agents=5`);
+    const d = await r.json();
+    if (!r.ok) { err.textContent = d.error || 'generate failed'; return; }
+    sector = d.sector; obstacles = d.obstacles; current = [];
+    agents = withAircraft ? d.agents : [];
+    pendingStart = null; tracks = null;
+    document.getElementById('genseed').textContent =
+      `generator seed ${d.seed} \u2014 ${d.obstacles.length} areas, in distribution`;
+    setMode(withAircraft ? 'ac' : 'ac');
+    draw();
+  } catch (e) { err.textContent = 'generate failed: ' + e.message; }
+}
+document.getElementById('gen').onclick    = () => generate(false);
+document.getElementById('gen-ac').onclick = () => generate(true);
+
+document.getElementById('clear').onclick = () => {
+  sector=[]; obstacles=[]; current=[]; agents=[]; pendingStart=null; tracks=null;
+  document.getElementById('result').innerHTML =
+    '<tr><td class="k">nothing flown yet</td><td></td></tr>';
+  document.getElementById('warn').textContent = '';
+  document.getElementById('err').textContent = '';
+  draw();
+};
+
+function poly(pts, stroke, fill, close=true){
+  if (pts.length < 2) { dots(pts, stroke); return; }
+  ctx.beginPath();
+  pts.forEach((p,i)=>{ const q = px(p); i ? ctx.lineTo(q[0],q[1]) : ctx.moveTo(q[0],q[1]); });
+  if (close) ctx.closePath();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.stroke();
+  dots(pts, stroke);
+}
+function dots(pts, c){
+  ctx.fillStyle = c;
+  pts.forEach(p=>{ const q=px(p); ctx.beginPath(); ctx.arc(q[0],q[1],3,0,7); ctx.fill(); });
+}
+
+function draw(){
+  ctx.clearRect(0,0,cv.width,cv.height);
+  ctx.strokeStyle = '#1b222c'; ctx.lineWidth = 1;
+  for (let g=-200; g<=200; g+=50){
+    const a = px([g,-210]), b = px([g,210]);
+    ctx.beginPath(); ctx.moveTo(a[0],a[1]); ctx.lineTo(b[0],b[1]); ctx.stroke();
+    const c = px([-210,g]), d = px([210,g]);
+    ctx.beginPath(); ctx.moveTo(c[0],c[1]); ctx.lineTo(d[0],d[1]); ctx.stroke();
+  }
+  poly(sector, '#4cc08a', 'rgba(76,192,138,.07)');
+  obstacles.forEach(o => poly(o, '#e0a83c', 'rgba(224,168,60,.16)'));
+  poly(current, '#e0a83c', 'rgba(224,168,60,.09)', false);
+
+  agents.forEach((a,i)=>{
+    const s = px(a.start), g = px(a.goal);
+    const d = Math.hypot(a.goal[0]-a.start[0], a.goal[1]-a.start[1]);
+    ctx.setLineDash([4,4]); ctx.strokeStyle = COL[legOK(d)];
+    ctx.beginPath(); ctx.moveTo(s[0],s[1]); ctx.lineTo(g[0],g[1]); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#6ea3f5';
+    ctx.beginPath(); ctx.arc(s[0],s[1],6,0,7); ctx.fill();
+    ctx.strokeStyle = '#6ea3f5'; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.arc(g[0],g[1],7,0,7); ctx.stroke();
+    ctx.fillStyle='#aeb7c3'; ctx.font='11px ui-monospace,monospace';
+    ctx.fillText('KL00'+(i+1), s[0]+9, s[1]-7);
+  });
+  if (pendingStart){
+    const q = px(pendingStart), scale = cv.width/NM_SPAN;
+    // where a goal MAY go, and where it CAN be reached
+    ctx.setLineDash([5,5]);
+    ctx.strokeStyle = 'rgba(76,192,138,.45)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(q[0],q[1],LEG_BAND[1]*scale,0,7); ctx.stroke();
+    ctx.strokeStyle = 'rgba(240,122,99,.55)';
+    ctx.beginPath(); ctx.arc(q[0],q[1],REACH_NM*scale,0,7); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#aeb7c3'; ctx.font = '11px ui-monospace,monospace';
+    ctx.fillText('170 NM trained', q[0]+LEG_BAND[1]*scale+6, q[1]);
+    ctx.fillText('243 NM reachable', q[0]+REACH_NM*scale+6, q[1]+14);
+    ctx.fillStyle='#f07a63'; ctx.beginPath(); ctx.arc(q[0],q[1],6,0,7); ctx.fill();
+  }
+
+  if (tracks) drawTracks();
+  counts();
+}
+
+function drawTracks(){
+  const ids = Object.keys(tracks.tracks);
+  const c0 = tracks.center;
+  const toNm = ll => [ (ll[0]-c0[0])*60, (ll[1]-c0[1])*60*Math.cos(c0[0]*Math.PI/180) ];
+  ids.forEach((id,i)=>{
+    const t = tracks.tracks[id]; if (!t.length) return;
+    const n = Math.min(frame, t.length-1);
+    ctx.strokeStyle = 'rgba(110,163,245,.55)'; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let k=0;k<=n;k++){ const q=px(toNm(t[k])); k?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]); }
+    ctx.stroke();
+    const q = px(toNm(t[n]));
+    const m = tracks.metrics[id] || {};
+    const bad = (m.intrusion_events||0)+(m.restricted_area_events||0)+(m.sector_exit_events||0) > 0;
+    ctx.fillStyle = bad ? '#f07a63' : '#4cc08a';
+    ctx.beginPath(); ctx.arc(q[0],q[1],5,0,7); ctx.fill();
+    // 2.5 NM ring: two rings touching is exactly the 5 NM threshold
+    ctx.strokeStyle = bad ? 'rgba(240,122,99,.5)' : 'rgba(76,192,138,.35)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(q[0],q[1],2.5*cv.width/NM_SPAN,0,7); ctx.stroke();
+  });
+}
+
+function counts(){
+  const rows = [];
+  const sa = sector.length > 2 ? area(sector) : 0;
+  const sState = !sa ? '' : (sa < SECTOR_BAND[0] || sa > SECTOR_BAND[1]) ? 'warn' : 'ok';
+  rows.push(['sector', sector.length < 3 ? `${sector.length} pts`
+             : `${sa.toLocaleString(undefined,{maximumFractionDigits:0})} NM²`, sState]);
+  const polys = obstacles.concat(current.length>2 ? [current] : []);
+  const offBand = polys.filter(o => area(o) < AREA_BAND[0] || area(o) > AREA_BAND[1]).length;
+  rows.push(['restricted areas', polys.length,
+             polys.length !== 5 || offBand ? 'warn' : 'ok']);
+  agents.forEach((a,i)=>{
+    const d = Math.hypot(a.goal[0]-a.start[0], a.goal[1]-a.start[1]);
+    rows.push([`KL00${i+1}`, `${d.toFixed(0)} NM`, legOK(d)]);
+  });
+  document.getElementById('counts').innerHTML = rows.map(r=>
+    `<tr><td class="k">${r[0]}</td><td style="color:${r[2]?COL[r[2]]:'inherit'}">${r[1]}</td></tr>`
+  ).join('');
+}
+
+document.getElementById('run').onclick = async () => {
+  const btn = document.getElementById('run');
+  const err = document.getElementById('err'), warn = document.getElementById('warn');
+  err.textContent = ''; warn.textContent = '';
+  const obs = obstacles.concat(current.length>2 ? [current] : []);
+  btn.disabled = true; btn.textContent = 'flying…';
+  try {
+    const r = await fetch('/run', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({sector, obstacles: obs, agents})});
+    const data = await r.json();
+    if (!r.ok) { err.textContent = data.error || 'run failed'; return; }
+    tracks = data; frame = 0;
+    lastRun = {sector: sector.map(p=>[...p]), obstacles: obs.map(o=>o.map(p=>[...p])),
+               agents: agents.map(a=>({start:[...a.start], goal:[...a.goal]}))};
+    document.getElementById('dl').disabled = false;
+    warn.innerHTML = (data.warnings||[]).map(w=>`<div>⚠ ${w}</div>`).join('');
+    showMetrics(data.metrics);
+    clearInterval(timer);
+    const longest = Math.max(...Object.values(data.tracks).map(t=>t.length));
+    timer = setInterval(()=>{ frame++; draw(); if (frame>longest) clearInterval(timer); }, 40);
+  } catch (e) {
+    err.textContent = 'could not reach the server: ' + e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Fly it';
+  }
+};
+
+// One JSON file: the scenario exactly as flown (NM north/east of the centre) plus the
+// tracks and metrics. The top-level sector/obstacles/agents keys mean the file can be
+// POSTed straight back to /run to reproduce the run.
+document.getElementById('dl').onclick = () => {
+  if (!lastRun || !tracks) return;
+  const out = {...lastRun, saved: new Date().toISOString(), model: tracks.model,
+               center: tracks.center, tracks: tracks.tracks, metrics: tracks.metrics,
+               warnings: tracks.warnings};
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], {type:'application/json'}));
+  a.download = 'run_' + new Date().toISOString().replace(/[:.]/g,'-').slice(0,19) + '.json';
+  a.click(); URL.revokeObjectURL(a.href);
+};
+
+function showMetrics(m){
+  const ids = Object.keys(m);
+  const sum = k => ids.reduce((a,i)=>a+(m[i][k]||0),0);
+  const clean = ids.filter(i => (m[i].waypoint_reached>0) &&
+    !((m[i].intrusion_events||0)+(m[i].restricted_area_events||0)+(m[i].sector_exit_events||0))).length;
+  const rows = [
+    ['clean flights', `${clean} / ${ids.length}`],
+    ['goals reached', sum('waypoint_reached')],
+    ['separation events', sum('intrusion_events')],
+    ['restricted entries', sum('restricted_area_events')],
+    ['sector exits', sum('sector_exit_events')],
+    ['mean flight time', (sum('flight_time')/ids.length).toFixed(0)+' s'],
+  ];
+  document.getElementById('result').innerHTML =
+    rows.map(r=>`<tr><td class="k">${r[0]}</td><td>${r[1]}</td></tr>`).join('');
+}
+
+addEventListener('keydown', e => {
+  if (e.key==='1') setMode('sector');
+  if (e.key==='2') setMode('area');
+  if (e.key==='3') setMode('ac');
+  if (e.key==='Enter') document.getElementById('run').click();
+});
+draw();
+</script>
+</body>
+</html>

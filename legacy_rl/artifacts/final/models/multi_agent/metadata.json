@@ -1,0 +1,37 @@
+{
+  "track": "multi_agent",
+  "selected_at": "2026-10-06",
+  "checkpoint_sha256": "371794c26b318a66bb51931d18b18e65dcb8e09a6416b7e32343371b64a39508",
+  "normalization_sha256": "8eb5870dbd0347e3f461d6edc91b84bf8f863fb1484303425bfb43a6ee335267",
+  "source_run_directory": "runs/c4_full_20260912_102354",
+  "official_evaluation": "artifacts/final/results/multi_agent/official_seed42_1000_c4_100k.csv",
+  "official_evaluation_status": "COMPLETE. Measured 2026-10-06 with competition_entry/evaluate.py --env ma --mode official --episodes 1000: 10000 agent-episode records = 1000 scenarios x 10 aircraft. Summary in the sibling _summary.json.",
+  "selection_rationale": "Identical checkpoint to the single-agent entry, deployed decentralized with parameter sharing. Beats tqc-v1-c2 on the official MA protocol: clean agent-episodes 75.1% -> 82.4%, intrusion_time -68%, time_in_restricted_area -36%, completion flat. Sector containment regresses, as in SA. No CTDE policy is shippable: MAPPO 0.19 NM and MATQC-v2 0.28 NM minimum pairwise separation against a 5 NM threshold.",
+  "dev_scale_reference": {
+    "scenarios": 100,
+    "seed": 3042,
+    "source": "artifacts/final/results/multi_agent/dev_seed3042_100.csv",
+    "per_aircraft_completion": 0.998,
+    "all_agent_scenario_success": 0.98,
+    "mean_intrusion_time_s": 1.22,
+    "mean_restricted_area_time_s": 7.735,
+    "mean_time_outside_sector_s": 1.184,
+    "mean_flight_time_s": 1081.666,
+    "metric_scope": "development; NOT an official competition score"
+  },
+  "research_alternatives_not_shipped": [
+    "MAPPO (runs/multiagent_mappo/20260816_mappo_250k_pilot_fixed) -- min separation 0.19 NM, not adopted",
+    "MATQC-v2 (runs/multiagent_matqc/20260818_matqc_v2_1m_seed1001, step_500000, training stalled at 500k/1M) -- min separation 0.28 NM, not adopted"
+  ],
+  "policy_id": "tqc-c4-100k-zero-shot",
+  "checkpoint": "artifacts/final/models/single_agent/tqc_c4_100k.zip",
+  "superseded_entry": {
+    "checkpoint_sha256": "0e974a2d81d985a32f20d4bc21ca5012fb1c2b8734f858889763795376adb326",
+    "normalization_sha256": "299f1f994a160731817af1d0c26dd5b6c6244d7a8161f3a26dfa39c229372afe",
+    "source_run_directory": "runs/20260814_010052_tqc_fixed_curriculum",
+    "official_evaluation": "artifacts/final/results/multi_agent/official_seed42_1000.csv",
+    "selection_rationale": "No CTDE-trained multi-agent policy (MAPPO or MATQC) clears a usable safety bar: both fall well short of the 5 NM legal separation threshold in their own dev-scale validations (reports/MULTI_AGENT_CTDE_AUDIT.md). The frozen single-agent tqc-v1-c2 policy deployed decentralized remains the safest available multi-agent-capable policy by a wide margin per reports/MULTI_AGENT_ZERO_SHOT_ANALYSIS.md. Confirmed with the repository owner during this cleanup.",
+    "id": "tqc-v1-c2-zero-shot",
+    "note": "Superseded 2026-10-06; retained for rollback."
+  }
+}

@@ -1,0 +1,396 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\setlist[itemize]{nosep, leftmargin=*, topsep=1pt}
+\usepackage{cite}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{../figures/}}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\newcommand{\best}[1]{\textcolor{green!50!black}{#1}}
+\newcommand{\worst}[1]{\textcolor{red!75!black}{#1}}
+
+\begin{document}
+\bstctlcite{IEEEexample:BSTcontrol}
+
+\title{From Curriculum Reinforcement Learning to Planner-Guided Policies for Conflict Resolution in BlueSky}
+
+\author{\IEEEauthorblockN{{Somnath Panigrahi}}
+\IEEEauthorblockA{{Technische Universit\"at Dresden, Germany}\\
+{somnath\_lingaraj.panigrahi@tu-dresden.de}}}
+
+\maketitle
+
+\begin{abstract}
+We study single-agent (SA) and multi-agent (MA) conflict resolution in the AI4REAL-NET competition for Real-World Baselines Challenge. A flight is
+clean if it reaches its goal without a loss of separation, restricted-area entry or sector exit. Our first
+policies, trained by reinforcement learning (RL) on a curriculum of growing traffic, reached the goal in 99.2\% of SA
+episodes but only 58.0\% were clean. We therefore trained a new policy by planner-guided imitation, followed by
+soft actor-critic (SAC) updates regularised towards the planner. Predictive clearance features and, for MA, route-field
+features support local avoidance and detours around areas. Supervised refinement then transfers selected,
+faster recorded trajectories into the policies, using a residual actor on a frozen base to limit forgetting. 
+On the prescribed seed-42 benchmark, the final policies fly 89.2\% (SA) and 99.55\% (MA) of flights clean,
+with mean flight times over all flights of 909.0 and 886.9\,s. On five unseen seeds the MA residual actor lowers the
+clean rate from 96.86\% to 96.17\%; on seed 42 the final MA policy flies 10.6 points more flights clean than
+the curriculum-RL entry (99.55\% against 88.96\%).
+\end{abstract}
+
+\section{Introduction}
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[font=\sffamily\scriptsize, x=1cm, y=1cm, line width=0.5pt,
+  b/.style={draw=black!70, rounded corners=2.5pt, align=center, text width=24.5mm, minimum height=11mm, inner sep=2pt},
+  rl/.style={b, fill=orange!22}, sup/.style={b, fill=blue!10}, ev/.style={b, fill=green!22, draw=green!40!black, line width=0.9pt},
+  src/.style={b, fill=gray!12, draw=black!45, minimum height=7mm, text=black!80}, old/.style={b, dashed, draw=black!45, fill=white, text=black!60},
+  arr/.style={-{Stealth[length=1.7mm]}, black!75}, feed/.style={-{Stealth[length=1.5mm]}, black!50, densely dotted},
+  num/.style={font=\sffamily\bfseries\footnotesize},
+  lane/.style={font=\sffamily\bfseries\small, rotate=90, anchor=south, text=black!70}]
+\def\dx{2.82}
+\node[src] (pl) at (0,1.5) {Lattice planner (teacher)};
+\node[src] (ss) at (4*\dx,1.5) {Offline search (SA flights)};
+\node[sup] (s0) at (0,0) {Imitation of planner\\(DAgger-style)\\from random start};
+\node[rl]  (s1) at (\dx,0) {SAC + KL anchor\\to the planner\\{\bfseries\footnotesize 880}};
+\node[rl]  (s2) at (2*\dx,0) {Self-distillation\\(SAC + KL)\\{\bfseries\footnotesize 883}};
+\node[sup] (s3) at (3*\dx,0) {Refined on recorded\\clean flights\\{\bfseries\footnotesize 892}};
+\node[b, left color=orange!22, right color=blue!10] (s4) at (4*\dx,0) {SAC + mixed refinement\\on mined scenarios\\{\bfseries\footnotesize 892}};
+\node[ev]  (s5) at (5*\dx,0) {Frozen base + residual\\{\bfseries Final SA}\\{\bfseries\footnotesize 892}\,$\cdot$\,909.0\,s};
+\node[old] (m0) at (0,-1.7) {Curriculum RL (TQC),\\not reused\\SA 580 / 760, MA 88.96\%};
+\node[b, fill=white] (m1) at (\dx,-1.7) {880 SA network\\on all ten aircraft\\{\bfseries\footnotesize 94.49\%}};
+\node[sup] (m2) at (2*\dx,-1.7) {Imitation of the\\MA planner\\{\bfseries\footnotesize 96.69\%}};
+\node[sup] (m3) at (3*\dx,-1.7) {Route field and\\further distillation\\{\bfseries\footnotesize 98.52\%}};
+\node[sup] (m4) at (4*\dx,-1.7) {Refined on searched\\flights, 12 rounds\\{\bfseries\footnotesize 99.55\%}};
+\node[ev]  (m5) at (5*\dx,-1.7) {Frozen base + residual\\{\bfseries Final MA}\\{\bfseries\footnotesize 99.55\%}\,$\cdot$\,886.9\,s};
+\node[src] (mp) at (2*\dx,-3.2) {MA planner (prioritised)};
+\node[src] (ms) at (4*\dx,-3.2) {Offline search (MA flights)};
+\node[rl, minimum height=7mm] (ct) at (5*\dx,-3.2) {CTDE SAC checkpoints};
+\begin{scope}[on background layer]
+  \node[fit=(s0)(s5), inner xsep=7pt, inner ysep=5pt, rounded corners=5pt, fill=blue!7, fill opacity=0.6] (laneSA) {};
+  \node[fit=(m0)(m5), inner xsep=7pt, inner ysep=5pt, rounded corners=5pt, fill=orange!8, fill opacity=0.6] (laneMA) {};
+  \node[fit=(s5)(m5), inner xsep=4pt, inner ysep=9pt, rounded corners=5pt, fill=green!35, fill opacity=0.22,
+        draw=green!45!black, densely dashed] (final) {};
+\end{scope}
+\node[lane] at ([xshift=-1pt]laneSA.west) {SA};
+\node[lane] at ([xshift=-1pt]laneMA.west) {MA};
+\node[font=\sffamily\bfseries\tiny, text=green!35!black, rotate=-90, anchor=south] at ([xshift=1pt]final.east) {Submitted networks};
+\foreach \a/\c in {s0/s1,s1/s2,s2/s3,s3/s4,s4/s5,m1/m2,m2/m3,m3/m4,m4/m5} \draw[arr] (\a)--(\c);
+\draw[arr] (s1)--node[right, font=\sffamily\tiny, text=black!70, align=left]{Same\\weights}(m1);
+\draw[feed] (pl)--(s0); \draw[feed] (ss.south west)--(s3.north east); \draw[feed] (ss.south east)--(s5.north west);
+\draw[feed] (mp)--(m2); \draw[feed] (ms)--(m4); \draw[feed] (ms.north east)--(m5.south west);
+\draw[feed] (ct)--node[pos=0.25, right, font=\sffamily\tiny, text=black!70]{Flights}(m5);
+\end{tikzpicture}
+\caption{Development sequence with seed-42 results (SA: clean episodes of 1000; MA: clean flights). Solid arrows: the
+network is carried over; dotted arrows: training flights or labels. Orange: RL with our reward; blue: supervised;
+grey: search, used only to produce training data; green: the submitted networks. The dashed box is the curriculum-RL
+branch, whose networks were not reused.}
+\label{fig:pipeline}
+\end{figure*}
+
+Conflict resolution \cite{kuchar2000review} requires separation from traffic while progressing to a goal, here together
+with restricted areas and a sector boundary. RL has been applied to separation assurance
+\cite{brittain2019itsc,ribeiro2022distributed}, and BlueSky-Gym \cite{groot2024blueskygym,hoekstra2016bluesky} provides
+the environment for this competition \cite{competition2026}.
+
+We began with a fixed-step RL curriculum that progressively introduced restricted areas and traffic. The best, a truncated quantile critics (TQC) \cite{kuznetsov2020tqc} policy, reached 99.2\% of its goals but only
+580 of 1000 flights were clean (760 after additional curriculum stages and run-time safety margins).
+
+We then trained a new policy with planner guidance: an offline planner supplies cost comparisons of all actions, which
+are hard to discover from reward alone \cite{guo2014atari,anthony2017exit}. The policy first imitates the planner, then
+receives reward-based SAC updates, and finally imitates selected recorded flights. Our contributions are (i) a planner-guided pipeline for both competition tracks; (ii) an observation
+that combines predictive local clearance with a static route field for MA; and (iii) an evaluation of supervised
+trajectory refinement, including its gains and its limits on unseen scenarios. Code and models for replication are stored in
+\textbf{\url{https://github.com/Somnathab3/Bluesky-RL}}
+
+\section{Task and curriculum-RL baseline}\label{sec:task}
+An aircraft must reach its goal (5\,km capture radius) within 3000\,s without losses of separation (5\,NM),
+restricted-area entries or sector exits; the official metrics are sampled every second. SA controls one aircraft among
+10 scripted intruders; MA controls 10 aircraft. In the planner-guided pipeline (the curriculum baseline used continuous heading and speed actions), every 10\,s the
+policy chooses one of 63 commands: 21 offsets from the
+goal bearing ($\pm150^\circ$, $15^\circ$ steps) times 3 calibrated-airspeed targets (120, 150, 163\,m/s). In MA a fixed
+mapping lowers the slow target to 110\,m/s for the first four decisions of aircraft spawning within 2\,NM of an area
+(8 of 10\,000 seed-42 aircraft).
+
+\begin{table}[t]
+\caption{Curriculum RL: stages (top), SA results on seed 42 (bottom)}\label{tab:base}
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrl@{}}
+\toprule
+\textbf{Stage} & \textbf{Intruders} & \textbf{Areas} & \textbf{Env.\ steps} & \textbf{Purpose} \\
+\midrule
+\textbf{C0} & 0 & 0 & 100\,000 & Navigation \\
+\textbf{C1} & 0 & 5 & 500\,000 & Area avoidance \\
+\textbf{C1.5} & 4 & 5 & 500\,000 & Moderate traffic \\
+\textbf{C2} & 10 & 5 & 1\,000\,000 & Full task \\
+\bottomrule
+\end{tabular}
+
+\vspace{4pt}
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+ & \textbf{Violation} & \textbf{Goal} & \multicolumn{3}{c}{\textbf{Events / flight}} & \textbf{Time} \\
+\cmidrule(lr){4-6}
+\textbf{Algorithm} & \textbf{free} & \textbf{(\%)} & \textbf{Intr.} & \textbf{Area} & \textbf{Sector} & \textbf{(s)} \\
+\midrule
+\textbf{CrossQ} & \worst{68} & \best{100} & \worst{1.159} & \worst{0.568} & \worst{0.497} & \worst{1483} \\
+\textbf{PPO} & 346 & 98.9 & 0.783 & \best{0.306} & 0.110 & 1196 \\
+\textbf{TD3} & 471 & \worst{96.3} & 0.455 & 0.354 & 0.095 & \best{1155} \\
+\textbf{SAC} & 493 & 99.1 & 0.377 & 0.313 & 0.145 & 1223 \\
+\textbf{TQC} & \best{580} & 99.2 & \best{0.264} & 0.314 & \best{0.039} & 1181 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+With 2.1M environment steps (Table~\ref{tab:base}) the policies reached most goals but kept frequent violations
+(Fig.~\ref{fig:behav}). The 760 entry added stages and run-time margins (area 2, traffic 1, sector 6\,NM); MA
+fine-tuning of it (MAPPO, multi-agent TQC) lost separation, so our first MA entry flew it unchanged (88.96\%). RL
+anchored to a model-predictive-control (MPC) teacher reached 715, below the teacher's 765. None of these networks is
+reused.
+
+\section{Planner-guided learning}\label{sec:method}
+Both tracks follow the same three stages (Fig.~\ref{fig:pipeline}): imitation and RL, refinement on a library of
+recorded flights, and a residual actor. MA starts from the 880-clean SA network. The seed-42 numbers show a development
+sequence, not ablations: observation, architecture and data changed between stages.
+
+\subsection{Objectives and selection}
+We rank checkpoints and flights by clean flights, then goal, intrusion, area and sector events, then flight time:
+safety first. The MA flight library (Section~\ref{sec:library}) instead compares violation counts, then violation
+seconds, then mean time.
+
+\subsection{Teacher}\label{sec:planner}
+For each possible action, the lattice planner searches the best movement against the traffic forecast and
+records the lowest predicted cost; these 63 costs give a distribution over preferred actions.
+Per speed it evaluates 21 constant-heading schedules and $3\times21\times20$ two-heading schedules (heading $A$ for 20,
+40 or 60\,s, then heading $B$ to the 120--160\,s horizon), 1281 per speed and 3843 per decision. The cost penalises violated
+clearances, small margins and the path length remaining from a grid Dijkstra field. The policy network is trained with
+a discrete soft actor-critic (SAC) \cite{haarnoja2018sac,christodoulou2019discrete} anchored to this planner by policy
+distillation \cite{rusu2016policy}. Its actor minimises
+\begin{equation}
+\mathcal{L}=\mathbb{E}_{x}\Big[\underbrace{\textstyle\sum_a\pi_a(\alpha\log\pi_a-Q_a)}_{\text{RL (SAC)}}
++\underbrace{w\,\mathrm{KL}(p_T\|\pi)}_{\text{planner anchor}}\Big],
+\label{eq:actor}
+\end{equation}
+\begin{itemize}
+\item \textbf{State and policy.} $x$ is the observation (Table~\ref{tab:obs}), drawn from a replay buffer;
+$\pi_a=\pi(a|x)$ is the softmax of the 63 logits. The sum over commands is exact.
+\item \textbf{Planner target.} With $C(a)$ the planner's best cost for first command $a$ (Fig.~\ref{fig:plans}),
+$p_T(a|x)\propto e^{-C(a)/\tau}$, $\tau=0.3$: a cost gap of 1.5 makes a command 150 times less likely, so the
+target is soft only among near-equal commands, where a hard label would force an arbitrary choice.
+\item \textbf{Reward term.} $Q_a$, the minimum of two critics, estimates the discounted training reward after
+command $a$; minimising $-\sum_a\pi_aQ_a$ favours high-value commands.
+\item \textbf{Exploration term.} $\alpha\sum_a\pi_a\log\pi_a$ is minus $\alpha$ times the entropy; $\alpha$ is tuned
+automatically to keep some randomness while training.
+\item \textbf{Planner anchor.} $\mathrm{KL}(p_T\|\pi)$ pulls the policy towards the planner's target, with weight
+$w$ annealed $5\to0.5$, then $3\to0$ in SA (imitation first, more freedom for RL later) and 2 in MA.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.86\columnwidth]{teacher_example.pdf}
+\caption{A planner decision 320\,s into SA episode 4 of seed 42, looking 160\,s ahead: eight constant-heading plans
+(offset from the goal bearing) and the cheapest of all 1281, $+90^\circ$ for 60\,s then $+15^\circ$.}
+\label{fig:plans}
+\end{figure}
+
+\subsection{Training reward}
+Our shaped training reward (Table~\ref{tab:reward}) is separate from the teacher cost and from the official metrics.
+Training runs in a GPU replica of BlueSky, an approximation (closed-loop clean agreement 56 of 60 pinned scenarios);
+all reported results are BlueSky runs.
+
+\begin{table}[t]
+\caption{Training reward per 10\,s step, all terms times 0.1}\label{tab:reward}
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Term} & \textbf{Value} \\
+\midrule
+\textbf{Progress} & \best{$+3$} per NM closer to the goal \\
+\textbf{Time} & \worst{$-0.01$} per s \\
+\textbf{Heading offset} & 0 to \worst{$-0.5$} (at $150^\circ$ off the goal) \\
+\textbf{Goal / time-out} & \best{$+100$} / \worst{$-50$} \\
+\textbf{Each new event} & \worst{$-50$} (separation: not in first 15\,s$^\dagger$) \\
+\textbf{First violation in episode} & \worst{$-50$} extra \\
+\textbf{Separation, area (per s)} & \worst{$-2(1+1.5d)$}, $d$ = depth (see below) \\
+\textbf{Outside sector (per s)} & \worst{$-0.5$} \\
+\textbf{Inside a buffer} & Up to \worst{$-2.5$} (area 2, sector 1, traffic 2.5\,NM) \\
+\textbf{Potential shaping} & $\gamma\Phi'-\Phi$, either sign (see below) \\
+\bottomrule
+\end{tabular}
+\begin{flushleft}\scriptsize
+$d$: depth of a violation; inside an area, up to 1\,NM; below 5\,NM separation, as a fraction of 5\,NM (4\,NM apart:
+$d=0.2$).\\
+$\Phi\in[-1,0]$: risk of the 60\,s straight-ahead path, $-0.5$ at 3\,NM from an area or sector edge or 7.5\,NM from
+traffic. $\gamma\Phi'-\Phi$ ($\gamma=0.995$) supplies a training signal before violations occur; policy invariance is
+not claimed.\\
+$^\dagger$Within 15\,s of spawn, separation incurs no event or first-violation charge; the per-second penalty applies.
+\end{flushleft}
+\end{table}
+
+\subsection{Observation and network}
+The observation (Table~\ref{tab:obs}) is computed from the current scenario only. SA reads the intruders'
+scripted routes from the environment (as from flight plans); MA extrapolates straight. Evaluation uses no online trajectory
+optimiser or stored-flight lookup; it computes the clearance fan at each decision and a Dijkstra route field once per
+aircraft. No seed or scenario identifier is given, although repeated scenario geometry can still be fitted. Base network:
+attention over traffic and area tokens, two 256-unit layers, 63 logits. The residual (Section~\ref{sec:residual}) has the
+same form with 512 (SA) or 1024 (MA) units; actors total 1.17M (SA) and 2.13M (MA) parameters.
+
+\begin{table}[t]
+\caption{Observation per aircraft}\label{tab:obs}
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}l r >{\raggedright\arraybackslash}p{58mm}@{}}
+\toprule
+\textbf{Group} & \textbf{Dim.} & \textbf{Features} \\
+\midrule
+\textbf{Own state} & 14 & Goal distance and bearing, speed, time left, recent commands, turn-rate limit,
+straight-ahead clearances \\
+\textbf{Traffic} & 160 & 10 slots $\times$ 15 + mask (SA: 10 intruders; MA: the 9 others): relative position, velocity
+(2+2), range, closing speed, closest approach (2), cone margin, next route turn (2), position at +60/+120\,s (4;
+SA on routes, MA straight) \\
+\textbf{Areas} & 45 & Up to 5 areas $\times$ 8 + mask: centre, size, clearance and bearing to the nearest edge,
+straight-ahead clearance \\
+\textbf{Sector} & 5 & Inside or not, clearance and bearing to the nearest edge, straight-ahead clearance \\
+\textbf{Clearance fan} & 132 & 11 target headings ($\pm150^\circ$ of the goal bearing, $30^\circ$ apart) projected with turn dynamics: smallest
+clearance to traffic, areas and sector edge in 4 windows (0--20, 20--40, 40--60, 60--90\,s) \\
+\textbf{SA total} & 356 & \\
+\midrule
+\textbf{Route field} & 45 & MA only. Shortest path to the goal around the areas (Dijkstra on a 1\,NM grid, built once
+per aircraft; no traffic), read each decision as $2+1+42$ values: its direction (cos, sin), the detour ratio, and the
+progress along it of the 21 headings after 60 and 120\,s \\
+\textbf{MA total} & 401 & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Stage 1: imitation and RL}\label{sec:stage1}
+In MA one actor is shared by all ten aircraft, each acting on its own observation.
+\begin{itemize}
+\item \textbf{SA.} The student flies and the planner labels every state it visits with $p_T$ (DAgger-style
+\cite{ross2011dagger}); the share of planner actions falls during training. Discrete SAC with (\ref{eq:actor}) follows
+(880 clean), then self-distillation from the best checkpoints (883).
+\item \textbf{MA.} The 880 SA network flies all ten aircraft (94.49\% clean). It then imitates a prioritised MA
+planner (96.69\%) and, with the route field added, is distilled further (98.52\%).
+\end{itemize}
+
+\subsection{Stage 2: flight library and refinement}\label{sec:library}
+We keep a library of good recorded BlueSky flights and train the network to repeat them (self-imitation-style
+\cite{oh2018sil}) with a large-margin loss
+\begin{equation}
+\ell_m=\max_a[z_a+m\,\mathbb{I}(a\neq a^\ast)]-z_{a^\ast}.
+\label{eq:margin}
+\end{equation}
+It makes the recorded command ($a^\ast$) beat every other logit ($z_a$) by a margin $m$, as in the supervised term of
+DQfD \cite{hester2018dqfd}: $m=0.5$ here, $m=1$ in Stage 3.
+\begin{itemize}
+\item \textbf{SA.} The library holds the network's own clean seed-42 flights (892 clean). Using these alone cost other
+seeds (773 clean on seed 7). Adding SAC and refinement on 1648 mined hard scenarios of other seeds brought them back
+(833) and kept 892 on seed 42.
+\item \textbf{MA.} The ten flights of a scenario are stored together, since flights from different runs could
+conflict. A new run replaces the stored one only if no aircraft loses its goal or gains violation events or seconds;
+flight time may change per aircraft. Twelve rounds of search and refinement give the base: 99.55\% clean at
+945.9\,s. For faster flights, the candidates are the base and three checkpoints of a centralised-critic (CTDE) SAC
+run inspired by MAAC \cite{iqbal2019maac}, each aircraft rewarded by Table~\ref{tab:reward} plus 0.25 times the
+others' mean. They improve 920 of 1000 scenarios (945.9 to 910.8\,s); joint search on scenarios that are slower than
+our mean or not clean improves 286 more (886.9\,s).
+\end{itemize}
+
+\subsection{Stage 3: residual actor (both tracks)}\label{sec:residual}
+Fitting faster flights into the same network made other seeds collapse again (SA: 445 clean on seed 7). So the
+Stage 2 network is frozen as the base ($z_{\mathrm{base}}$), and a second network ($\delta_\phi$), starting at zero
+\cite{silver2018residual}, is added to its logits: $z(x)=z_{\mathrm{base}}(x)+\delta_\phi(x)$. It learns the library by
+minimising
+\begin{equation}
+\mathcal{L}(\phi)=\mathbb{E}_{\mathcal{D}}[\ell_m]+\lambda\,\mathbb{E}_{\mathcal{P}}\big[\mathrm{KL}(\pi_{\mathrm{base}}\|\pi)\big].
+\end{equation}
+The first term repeats the recorded decisions ($\mathcal{D}$; 891\,353 in MA) with (\ref{eq:margin}), $m=1$. The
+second, with weight $\lambda=1$, keeps the policy ($\pi$) close to the base ($\pi_{\mathrm{base}}$) on states
+($\mathcal{P}$) of ten other scenario sets, as in learning without forgetting \cite{li2018lwf}. This discourages change
+there but does not guarantee it. For SA, the measured changes on five held-out seeds were small, with intervals spanning zero (Section~IV). In MA, after
+200\,000 updates and 20\,000 at a low rate, all 10\,000 recorded seed-42 flights are reproduced.
+
+\section{Results}
+All results are BlueSky runs of the official metrics over all flights. Table~\ref{tab:final} lists the metrics of the
+submitted networks as written by the official evaluation harness, on seed 42 (first 1000 episodes, seeded on the first
+reset only; used for training and selection) and on five held-out seeds (per-seed files in the repository).
+
+\begin{table}[t]
+\caption{Final output: official harness metrics on seed 42 and on five unseen seeds}\label{tab:final}
+\centering\footnotesize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{\textbf{SA}} & \multicolumn{2}{c}{\textbf{MA}} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+\textbf{Metric} & Seed 42 & Unseen & Seed 42 & Unseen \\
+\midrule
+\textbf{Flights} & 1000 & 5000 & 10\,000 & 50\,000 \\
+\textbf{Clean flights (\%)} & 89.20 & 83.92 & 99.55 & 96.17 \\
+\textbf{All-clean episodes (\%)} & 89.2 & 83.9 & 96.8 & 79.0 \\
+\textbf{Goal reached (\%)} & 100 & 98.64 & 100 & 99.77 \\
+\textbf{Mean flight time (s)} & 909.0 & 1089.5 & 886.9 & 962.8 \\
+\midrule
+\multicolumn{5}{@{}l}{\textit{Per flight (mean)}} \\
+\textbf{Intrusion events} & 0.116 & 0.148 & 0 & 0.019 \\
+\textbf{Intrusion time (s)} & 4.35 & 6.24 & 0 & 0.76 \\
+\textbf{Restricted-area events} & 0.003 & 0.031 & 0.0056 & 0.031 \\
+\textbf{Time in area (s)} & 0.26 & 1.20 & 0.43 & 2.02 \\
+\textbf{Sector-exit events} & 0 & 0.0026 & 0 & 0.0034 \\
+\textbf{Time outside sector (s)} & 0 & 0.11 & 0 & 0.46 \\
+\textbf{Reward per episode}$^\ast$ & 24.85 & 24.31 & 276.54 & 271.71 \\
+\bottomrule
+\end{tabular}
+\begin{flushleft}\scriptsize
+Seed 42: first 1000 episodes; unseen: seeds 510511, 662607, 299792, 602214, 137035, 1000 episodes each (clean range
+over seeds: SA 82.9--84.8\%, MA 95.53--96.63\%). $^\ast$Our training reward (Table~\ref{tab:reward}) summed over the
+episode's aircraft; not a competition metric.
+\end{flushleft}
+\end{table}
+
+\begin{itemize}
+\item \textbf{Seed 42} (all metrics in Table~\ref{tab:final}). SA flies 892 of 1000 flights clean, MA 9955 of
+10\,000; every goal is reached and no aircraft leaves the sector. Most non-clean flights were flagged as geometrically
+constrained: 96 of 108 in SA (mostly intrusions at spawn) and 44 of 45 in MA (spawn or goal inside an area); all stay
+in the metrics. The MA residual is 59.0\,s per flight faster than its base (945.9\,s) with the same clean count.
+\item \textbf{Unseen seeds.} Every safety objective is worse and some goals are missed (SA 1.36\%, MA 0.23\%).
+Against the frozen base (paired bootstrap, 95\%), the MA residual loses 0.70 clean points [0.49, 0.90], mostly
+intrusions, and saves only 1.6\,s [0.4, 2.7]; scenarios with all ten aircraft clean fall from 82.42 to 79.00\%. For SA
+both changes include zero ($+0.16$ points [$-0.16$, $0.52$]; $-1.3$\,s [$-4.3$, $1.8$]).
+\end{itemize}
+
+\section{Discussion: failure modes and generalisation}\label{sec:fail}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{behaviour.pdf}
+\caption{How the policies fly on seed 42: 200 SA episodes per policy and 100 MA scenarios (1000 flights). Curric.\ RL:
+the 760 entry. (a) Three or more turns of $\ge10^\circ$ in alternating directions within 30\,s each. (b) At least 60\,s
+in total (not necessarily continuous) within 5\,NM of an area while gaining under 1\,NM on the goal over the previous
+60\,s. (c) Diagnostic sampled every 10\,s, not the official metric: predicted conflicts (straight-line closest approach
+under 5\,NM within 120\,s) followed by a loss of separation.}
+\label{fig:behav}
+\end{figure}
+
+\begin{itemize}
+\item \textbf{Curriculum RL reached goals but not safety} (Table~\ref{tab:base}, Fig.~\ref{fig:behav}c). The 760 entry
+lost separation in 15.3\% of predicted conflicts, final SA in 0.4\% ($-14.9$ points [$-25.6$, $-3.5$]) and MA in
+none of 650. Zig-zagging (one $15^\circ$ action step) and low progress near areas did not change clearly.
+\item \textbf{Our reward barely rewards speed.} In the replica (400 episodes) the MA policy that is 59\,s faster scores lower
+than its base (27.6 against 28.6 per flight): the buffer term costs 1.2, the time saved earns 0.06.
+\item \textbf{RL continuation reduced performance on the fitted benchmark.} CTDE SAC from the residual actor before its
+last fit (99.54\%), anchored but without stored flights, lost 188 clean flights and 58\,s on seed 42 in 3M decisions,
+while seed 7 rose to 96.57\%; it kept 56\% of recorded actions (from 100\%). Altered closed-loop behaviour is a possible
+explanation, not an established cause.
+\end{itemize}
+Planner-guided learning substantially improved benchmark safety over the curriculum-RL baseline. Trajectory refinement
+then reduced flight time on the fitted scenarios, but its smaller gains and reduced MA safety on held-out seeds limit the
+evidence for generalisation.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs_ieee}
+
+\end{document}
