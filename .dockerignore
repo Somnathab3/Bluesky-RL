@@ -1,0 +1,12 @@
+.git
+.gitignore
+.pytest_cache
+**/__pycache__
+**/*.pyc
+runs/*
+!runs/portfolio
+docs/media
+docs/paper
+notebooks
+*.egg-info
+out

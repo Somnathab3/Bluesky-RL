@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scenario Studio</title>
+<link rel="icon" href="data:,">
+<style>
+:root{
+  --bg:#12151a; --panel:#1a1f27; --line:#2b323c; --ink:#eef1f5; --ink2:#aeb7c3; --ink3:#7d8794;
+  --accent:#6ea3f5; --ok:#4cc08a; --area:#e0a83c; --bad:#f07a63;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
+     display:flex;overflow:hidden}
+#side{width:320px;flex:none;background:var(--panel);border-right:1px solid var(--line);padding:16px;overflow-y:auto}
+#stage{flex:1;min-width:0;display:flex;flex-direction:column}
+#wrap{flex:1;min-height:0;position:relative}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;background:#0d1014}
+#player{display:flex;gap:8px;align-items:center;padding:8px 12px;border-top:1px solid var(--line);background:var(--panel)}
+#player input[type=range]{flex:1}
+#clock{font-family:var(--mono);font-size:12px;color:var(--ink2);min-width:70px;text-align:right}
+h1{font-size:17px;margin:0 0 2px}
+.sub{color:var(--ink3);font-size:12px;margin-bottom:12px}
+h2{font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--ink3);margin:18px 0 8px;font-weight:600}
+button,select{font:inherit;font-size:13px;background:#232935;color:var(--ink);border:1px solid var(--line);
+       border-radius:4px;padding:7px 10px;cursor:pointer}
+button:hover{border-color:var(--ink3)}
+button:disabled{opacity:.45;cursor:default}
+button.go{background:var(--ok);border-color:var(--ok);color:#0d1014;font-weight:600;width:100%;padding:9px}
+.seg{display:flex;gap:0}
+.seg button{flex:1;border-radius:0}
+.seg button:first-child{border-radius:4px 0 0 4px}.seg button:last-child{border-radius:0 4px 4px 0}
+.seg button.on{background:var(--accent);border-color:var(--accent);color:#0d1014;font-weight:600}
+.row{display:flex;gap:6px;margin-bottom:6px}.row>*{flex:1}
+.tiles{display:flex;gap:8px}
+.tile{flex:1;border:1px dashed var(--ink3);border-radius:6px;padding:10px 6px;text-align:center;cursor:grab;
+      user-select:none;touch-action:none;font-size:12px;color:var(--ink2)}
+.tile:hover{border-color:var(--ink)}
+.tile svg{display:block;margin:0 auto 4px}
+.help{font-size:12px;color:var(--ink3);margin-top:8px;line-height:1.55}
+.help b{color:var(--ink2);font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:12px}
+td{padding:3px 0;border-bottom:1px solid var(--line)}
+td:last-child{text-align:right;font-family:var(--mono)}
+.k{font-family:var(--mono);font-size:11px;color:var(--ink3)}
+#warn{font-size:12px;color:var(--area);line-height:1.5;margin-top:8px}
+#warn div{margin-bottom:4px}
+#err{font-size:12px;color:var(--bad);margin-top:8px}
+.note{background:#1d2430;border:1px solid var(--line);border-radius:4px;padding:10px 12px;font-size:12px;color:var(--ink2);margin-top:16px}
+.okc{color:var(--ok)}.badc{color:var(--bad)}
+@media (max-width:820px){
+  body{flex-direction:column;overflow:auto}
+  #side{width:100%;border-right:0;border-bottom:1px solid var(--line)}
+  #stage{flex:none;height:80vh;order:-1}
+}
+</style>
+</head>
+<body>
+<div id="side">
+  <h1>Scenario Studio</h1>
+  <div class="sub">Build an airspace, drop in aircraft, and watch the trained network fly them.</div>
+
+  <h2>1 &nbsp;Add</h2>
+  <div class="tiles">
+    <div class="tile" data-kind="area" title="Drag onto the map">
+      <svg width="34" height="26"><rect x="5" y="3" width="24" height="20" fill="rgba(224,168,60,.25)" stroke="#e0a83c" stroke-width="2"/></svg>
+      Restricted area</div>
+    <div class="tile" data-kind="ac" title="Drag onto the map">
+      <svg width="44" height="26"><circle cx="7" cy="13" r="5" fill="#6ea3f5"/><line x1="12" y1="13" x2="32" y2="13" stroke="#4cc08a" stroke-dasharray="3 3"/><circle cx="37" cy="13" r="5" fill="none" stroke="#6ea3f5" stroke-width="2"/></svg>
+      Aircraft</div>
+  </div>
+  <div class="help"><b>Drag</b> a tile onto the map. <b>Drag</b> any corner, area, start (filled dot) or goal (ring)
+    to move it. <b>Double-click</b> an edge to add a corner, a corner to remove it. <b>Click</b> an item, then
+    <b>Delete</b> to remove it.</div>
+  <div class="row" style="margin-top:10px">
+    <button id="gen">Random scenario</button>
+    <button id="clear">Clear</button>
+  </div>
+  <button id="del" style="width:100%" disabled>Remove selected</button>
+
+  <h2>2 &nbsp;Network</h2>
+  <div class="seg">
+    <button id="net-ma" class="on">Multi-agent</button>
+    <button id="net-sa">Single-agent</button>
+  </div>
+  <div class="help" id="netnote"></div>
+
+  <h2>3 &nbsp;Fly</h2>
+  <button id="run" class="go">Fly it</button>
+  <div id="err"></div>
+  <div id="warn"></div>
+
+  <h2>Scenario</h2>
+  <table id="counts"></table>
+
+  <h2>Result</h2>
+  <table id="result"><tr><td class="k">nothing flown yet</td><td></td></tr></table>
+  <div class="row" style="margin-top:8px"><button id="dl" disabled>Download run</button></div>
+
+  <div class="note">A flight is <b>clean</b> when it reaches its goal with no other aircraft within 5 NM
+    (centre to centre; the 2.5 NM rings touch), without entering a restricted area and without leaving the
+    sector. The networks were trained on sectors of 15,000&ndash;18,600 NM&sup2;, five areas, legs of
+    50&ndash;95 NM and starts 10 NM apart; outside that, results say little about real performance.</div>
+</div>
+
+<div id="stage">
+  <div id="wrap"><canvas id="cv"></canvas></div>
+  <div id="player">
+    <button id="play" disabled>&#9654;</button>
+    <input id="scrub" type="range" min="0" max="0" value="0" disabled>
+    <select id="speed"><option value="0.5">0.5&times;</option><option value="1" selected>1&times;</option>
+      <option value="2">2&times;</option><option value="4">4&times;</option></select>
+    <span id="clock">&ndash;</span>
+  </div>
+</div>
+
+<script>
+// ---- geometry (all scenario coordinates are [north, east] in NM from the sector centre)
+const SPAN = 200;                         // NM shown across the shorter canvas side
+const LEG = [50, 95], SECTOR = [15000, 18600], AREA = [5, 2600], REACH = 243;
+const COL = {ok:'#4cc08a', warn:'#e0a83c', bad:'#f07a63', ac:'#6ea3f5', area:'#e0a83c'};
+const polyArea = p => { let s=0; for (let i=0;i<p.length;i++){ const q=p[(i+1)%p.length]; s+=p[i][0]*q[1]-q[0]*p[i][1]; } return Math.abs(s)/2; };
+const inside = (pt, poly) => { let c=false; for (let i=0,j=poly.length-1;i<poly.length;j=i++){
+  const [yi,xi]=poly[i],[yj,xj]=poly[j];
+  if ((yi>pt[0])!==(yj>pt[0]) && pt[1] < (xj-xi)*(pt[0]-yi)/(yj-yi)+xi) c=!c; } return c; };
+const dist = (a,b) => Math.hypot(a[0]-b[0], a[1]-b[1]);
+const segDist = (p,a,b) => { const dx=b[0]-a[0], dy=b[1]-a[1], L=dx*dx+dy*dy;
+  let t = L ? ((p[0]-a[0])*dx+(p[1]-a[1])*dy)/L : 0; t=Math.max(0,Math.min(1,t));
+  return [Math.hypot(p[0]-a[0]-t*dx, p[1]-a[1]-t*dy), [a[0]+t*dx, a[1]+t*dy]]; };
+const polyDist = (p, poly) => inside(p, poly) ? 0 :
+  Math.min(...poly.map((a,i)=>segDist(p,a,poly[(i+1)%poly.length])[0]));
+
+// ---- state
+let sector = [], areas = [], agents = [];
+let network = 'ma', sel = null, drag = null, ghost = null;
+let run = null, frame = 0, playing = false, last = 0, acc = 0;
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+let W = 0, H = 0, S = 1;                  // css px, px per NM
+
+function resize(){
+  const r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  W = r.width; H = r.height; S = Math.min(W, H) / SPAN;
+  cv.width = W*d; cv.height = H*d; ctx.setTransform(d,0,0,d,0,0); draw();
+}
+const px = p => [W/2 + p[1]*S, H/2 - p[0]*S];
+const nm = (x,y) => [(H/2 - y)/S, (x - W/2)/S];
+const evNm = e => { const r = cv.getBoundingClientRect(); return nm(e.clientX-r.left, e.clientY-r.top); };
+const round1 = p => [Math.round(p[0]*10)/10, Math.round(p[1]*10)/10];
+
+function edited(){ const had = run; run = null; stop(); setPlayer(); document.getElementById('dl').disabled = true;
+  if (had) document.getElementById('result').innerHTML = '<tr><td class="k">edited &mdash; fly again</td><td></td></tr>';
+  draw(); }
+
+// ---- hit testing: aircraft ends, then corners, then area/sector bodies
+function hit(p){
+  const tol = 9 / S;
+  for (let i=agents.length-1;i>=0;i--){
+    if (dist(p, agents[i].goal) < tol*1.2) return {kind:'ac', i, end:'goal'};
+    if (dist(p, agents[i].start) < tol*1.2) return {kind:'ac', i, end:'start'};
+  }
+  for (let a=areas.length-1;a>=0;a--)
+    for (let k=0;k<areas[a].length;k++) if (dist(p, areas[a][k]) < tol) return {kind:'vertex', poly:'area', a, k};
+  for (let k=0;k<sector.length;k++) if (dist(p, sector[k]) < tol) return {kind:'vertex', poly:'sector', k};
+  for (let a=areas.length-1;a>=0;a--) if (inside(p, areas[a])) return {kind:'area', a};
+  for (let i=agents.length-1;i>=0;i--){
+    if (segDist(p, agents[i].start, agents[i].goal)[0] < tol*0.6) return {kind:'leg', i};
+  }
+  return null;
+}
+const polyOf = h => h.poly === 'sector' ? sector : areas[h.a];
+
+cv.addEventListener('pointerdown', e => {
+  const p = evNm(e), h = hit(p);
+  sel = h ? (h.kind==='ac' || h.kind==='leg' ? {type:'ac', i:h.i} : h.poly==='sector' ? {type:'sector'} : {type:'area', a:h.a}) : null;
+  document.getElementById('del').disabled = !sel || sel.type==='sector';
+  if (h){ drag = {h, from:p, orig: JSON.parse(JSON.stringify(h.kind==='area' ? areas[h.a] : h.kind==='leg' ? agents[h.i] : null))};
+          cv.setPointerCapture(e.pointerId); }
+  draw();
+});
+cv.addEventListener('pointermove', e => {
+  const p = evNm(e);
+  if (!drag){ const h = hit(p); cv.style.cursor = h ? (h.kind==='area'||h.kind==='leg' ? 'move' : 'grab') : 'default'; return; }
+  const {h, from, orig} = drag, d = [p[0]-from[0], p[1]-from[1]];
+  if (h.kind==='ac') agents[h.i][h.end] = round1(p);
+  else if (h.kind==='vertex') polyOf(h)[h.k] = round1(p);
+  else if (h.kind==='area') areas[h.a] = orig.map(q=>round1([q[0]+d[0], q[1]+d[1]]));
+  else if (h.kind==='leg') agents[h.i] = {start: round1([orig.start[0]+d[0], orig.start[1]+d[1]]),
+                                           goal: round1([orig.goal[0]+d[0], orig.goal[1]+d[1]])};
+  drag.moved = true; run ? edited() : draw();
+});
+cv.addEventListener('pointerup', () => { drag = null; });
+cv.addEventListener('dblclick', e => {
+  const p = evNm(e), h = hit(p);
+  if (h && h.kind==='vertex'){ const P = polyOf(h); if (P.length > 3){ P.splice(h.k,1); edited(); } return; }
+  // nearest edge of any polygon within reach: insert a corner there
+  let best = null;
+  for (const [P, tag] of [...areas.map(a=>[a,'area']), [sector,'sector']])
+    P.forEach((a,i)=>{ const [d,q] = segDist(p, a, P[(i+1)%P.length]); if (d < 8/S && (!best || d < best.d)) best = {d, P, i, q}; });
+  if (best){ best.P.splice(best.i+1, 0, round1(best.q)); edited(); }
+});
+function removeSelected(){
+  if (!sel) return;
+  if (sel.type==='area') areas.splice(sel.a,1);
+  if (sel.type==='ac') agents.splice(sel.i,1);
+  sel = null; document.getElementById('del').disabled = true; edited();
+}
+document.getElementById('del').onclick = removeSelected;
+addEventListener('keydown', e => {
+  if ((e.key==='Delete'||e.key==='Backspace') && e.target.tagName!=='INPUT') removeSelected();
+  if (e.key===' ' && run && e.target.tagName!=='INPUT'){ e.preventDefault(); toggle(); }
+});
+
+// ---- palette: pointer-driven drag so it works with a mouse and on touch screens
+document.querySelectorAll('.tile').forEach(t => t.addEventListener('pointerdown', e => {
+  e.preventDefault(); ghost = {kind: t.dataset.kind, at: null};
+  const move = ev => { const r = cv.getBoundingClientRect();
+    const over = ev.clientX>=r.left && ev.clientX<=r.right && ev.clientY>=r.top && ev.clientY<=r.bottom;
+    ghost.at = over ? evNm(ev) : null; draw(); };
+  const up = ev => { move(ev); removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+    if (ghost.at) place(ghost.kind, ghost.at); ghost = null; draw(); };
+  addEventListener('pointermove', move); addEventListener('pointerup', up);
+}));
+const shapeAt = (kind, c) => kind==='area'
+  ? [[c[0]+12,c[1]-12],[c[0]+12,c[1]+12],[c[0]-12,c[1]+12],[c[0]-12,c[1]-12]].map(round1)
+  : {start: round1([c[0], c[1]-35]), goal: round1([c[0], c[1]+35])};
+function place(kind, c){
+  if (kind==='area') areas.push(shapeAt('area', c));
+  else { if (agents.length >= 10){ document.getElementById('err').textContent = 'at most 10 aircraft'; return; }
+         agents.push(shapeAt('ac', c)); }
+  edited();
+}
+
+// ---- network choice
+function setNet(n){ network = n;
+  document.getElementById('net-ma').classList.toggle('on', n==='ma');
+  document.getElementById('net-sa').classList.toggle('on', n==='sa');
+  document.getElementById('netnote').textContent = n==='ma'
+    ? 'ma_final.pt: trained with ten aircraft resolving conflicts with each other.'
+    : 'sa_final.pt: trained as one aircraft among other traffic. One aircraft flies the single-agent environment.';
+}
+document.getElementById('net-ma').onclick = () => setNet('ma');
+document.getElementById('net-sa').onclick = () => setNet('sa');
+
+// ---- scenario checks shown before flying (the server repeats them after the run)
+function checks(){
+  const out = [], rows = [];
+  const sa = sector.length > 2 ? polyArea(sector) : 0;
+  const sOK = sa >= SECTOR[0] && sa <= SECTOR[1];
+  rows.push(['sector', `${sa.toLocaleString(undefined,{maximumFractionDigits:0})} NM²`, sOK?'ok':'warn']);
+  if (!sOK) out.push(`sector is ${sa.toFixed(0)} NM²; trained ${SECTOR[0].toLocaleString()}–${SECTOR[1].toLocaleString()}`);
+  const offA = areas.filter(a => polyArea(a) < AREA[0] || polyArea(a) > AREA[1]).length;
+  rows.push(['restricted areas', areas.length, areas.length===5 && !offA ? 'ok' : 'warn']);
+  if (areas.length !== 5) out.push(`${areas.length} restricted areas; trained on 5`);
+  agents.forEach((a,i)=>{
+    const d = dist(a.start, a.goal);
+    let s = d > REACH ? 'bad' : (d < LEG[0] || d > LEG[1]) ? 'warn' : 'ok';
+    for (const [pt, nmz] of [[a.start,'start'],[a.goal,'goal']]){
+      if (sector.length > 2 && !inside(pt, sector)){ out.push(`KL00${i+1} ${nmz} is outside the sector`); s='bad'; }
+      if (areas.some(z => inside(pt, z))){ out.push(`KL00${i+1} ${nmz} is inside a restricted area`); s='bad'; }
+    }
+    if (d < LEG[0] || d > LEG[1]) out.push(`KL00${i+1} flies ${d.toFixed(0)} NM; trained ${LEG[0]}–${LEG[1]} NM`);
+    rows.push([`KL00${i+1}`, `${d.toFixed(0)} NM`, s]);
+  });
+  for (let i=0;i<agents.length;i++) for (let j=i+1;j<agents.length;j++)
+    if (dist(agents[i].start, agents[j].start) < 10)
+      out.push(`KL00${i+1} and KL00${j+1} start ${dist(agents[i].start, agents[j].start).toFixed(1)} NM apart (trained: 10 NM or more)`);
+  document.getElementById('counts').innerHTML = rows.map(r=>
+    `<tr><td class="k">${r[0]}</td><td style="color:${COL[r[2]]}">${r[1]}</td></tr>`).join('');
+  return out;
+}
+
+// ---- drawing
+function polyPath(P){ ctx.beginPath(); P.forEach((p,i)=>{ const q=px(p); i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]); }); ctx.closePath(); }
+function corners(P, c){ ctx.fillStyle=c; P.forEach(p=>{ const q=px(p); ctx.beginPath(); ctx.arc(q[0],q[1],4,0,7); ctx.fill(); }); }
+function plane(q, hdg, c, size=7){
+  const h = hdg*Math.PI/180, f=[Math.sin(h), -Math.cos(h)], r=[-f[1], f[0]];
+  ctx.fillStyle=c; ctx.beginPath();
+  ctx.moveTo(q[0]+f[0]*size, q[1]+f[1]*size);
+  ctx.lineTo(q[0]-f[0]*size*.7+r[0]*size*.6, q[1]-f[1]*size*.7+r[1]*size*.6);
+  ctx.lineTo(q[0]-f[0]*size*.7-r[0]*size*.6, q[1]-f[1]*size*.7-r[1]*size*.6);
+  ctx.closePath(); ctx.fill();
+}
+function draw(){
+  if (!W) return;
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle='#1b222c'; ctx.lineWidth=1;
+  for (let g=-300; g<=300; g+=25){ const a=px([g,-400]), b=px([g,400]), c=px([-400,g]), d=px([400,g]);
+    ctx.beginPath(); ctx.moveTo(a[0],a[1]); ctx.lineTo(b[0],b[1]); ctx.moveTo(c[0],c[1]); ctx.lineTo(d[0],d[1]); ctx.stroke(); }
+  // scale bar
+  const sb = px([-SPAN/2*0.92, -SPAN/2*0.92]); ctx.strokeStyle='#7d8794'; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.moveTo(sb[0], sb[1]); ctx.lineTo(sb[0]+25*S, sb[1]); ctx.stroke();
+  ctx.fillStyle='#7d8794'; ctx.font='11px ui-monospace,monospace'; ctx.fillText('25 NM', sb[0], sb[1]-6);
+
+  if (sector.length > 2){ polyPath(sector); ctx.fillStyle='rgba(76,192,138,.06)'; ctx.fill();
+    ctx.strokeStyle = sel&&sel.type==='sector' ? '#fff' : COL.ok; ctx.lineWidth=2; ctx.stroke(); corners(sector, COL.ok); }
+  areas.forEach((a,i)=>{ polyPath(a); ctx.fillStyle='rgba(224,168,60,.22)'; ctx.fill();
+    ctx.strokeStyle = sel&&sel.type==='area'&&sel.a===i ? '#fff' : COL.area; ctx.lineWidth=2; ctx.stroke(); corners(a, COL.area); });
+
+  const live = run ? null : true;
+  agents.forEach((a,i)=>{
+    const s=px(a.start), g=px(a.goal), d=dist(a.start,a.goal);
+    const c = d>REACH ? COL.bad : (d<LEG[0]||d>LEG[1]) ? COL.warn : COL.ok;
+    ctx.globalAlpha = run ? .35 : 1;
+    ctx.setLineDash([5,5]); ctx.strokeStyle=c; ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.moveTo(s[0],s[1]); ctx.lineTo(g[0],g[1]); ctx.stroke(); ctx.setLineDash([]);
+    const on = sel && sel.type==='ac' && sel.i===i;
+    ctx.fillStyle = COL.ac; ctx.beginPath(); ctx.arc(s[0],s[1], on?8:6, 0, 7); ctx.fill();
+    ctx.strokeStyle = on ? '#fff' : COL.ac; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(g[0],g[1], on?9:7, 0, 7); ctx.stroke();
+    ctx.fillStyle='#aeb7c3'; ctx.font='11px ui-monospace,monospace'; ctx.fillText('KL00'+(i+1), s[0]+9, s[1]-8);
+    ctx.globalAlpha = 1;
+  });
+  if (run) drawRun();
+  if (ghost && ghost.at){
+    ctx.globalAlpha=.6; const sh = shapeAt(ghost.kind, ghost.at);
+    if (ghost.kind==='area'){ polyPath(sh); ctx.fillStyle='rgba(224,168,60,.3)'; ctx.fill(); }
+    else { const s=px(sh.start), g=px(sh.goal); ctx.strokeStyle=COL.ac; ctx.setLineDash([5,5]);
+      ctx.beginPath(); ctx.moveTo(s[0],s[1]); ctx.lineTo(g[0],g[1]); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle=COL.ac; ctx.beginPath(); ctx.arc(s[0],s[1],6,0,7); ctx.fill(); }
+    ctx.globalAlpha=1;
+  }
+  const w = checks();
+  if (!run) document.getElementById('warn').innerHTML = w.map(x=>`<div>⚠ ${x}</div>`).join('');
+}
+
+// ---- the flown run: trails, aircraft, 2.5 NM rings; red from the moment an aircraft has a violation
+function toNm(ll){ const c=run.center; return [(ll[0]-c[0])*60, (ll[1]-c[1])*60*Math.cos(c[0]*Math.PI/180)]; }
+function drawRun(){
+  const ids = Object.keys(run.tracks).sort((a,b)=>+a.slice(2)-+b.slice(2));
+  ids.forEach(id=>{
+    const t = run.tracks[id]; if (!t.length) return;
+    const n = Math.min(frame, t.length-1), done = frame >= t.length-1;
+    const bad = t[n][3] > 0, c = bad ? COL.bad : COL.ok;
+    ctx.strokeStyle = bad ? 'rgba(240,122,99,.6)' : 'rgba(110,163,245,.6)'; ctx.lineWidth=1.8; ctx.beginPath();
+    for (let k=0;k<=n;k++){ const q=px(toNm(t[k])); k?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]); } ctx.stroke();
+    const q = px(toNm(t[n]));
+    ctx.globalAlpha = done ? .45 : 1;
+    plane(q, t[n][2], c);
+    ctx.strokeStyle = c; ctx.lineWidth=1; ctx.beginPath(); ctx.arc(q[0],q[1],2.5*S,0,7); ctx.stroke();
+    ctx.fillStyle='#eef1f5'; ctx.font='10px ui-monospace,monospace'; ctx.fillText(id, q[0]+8, q[1]+12);
+    ctx.globalAlpha = 1;
+  });
+}
+
+// ---- player
+const frames = () => run ? Math.max(...Object.values(run.tracks).map(t=>t.length)) - 1 : 0;
+function setPlayer(){
+  const n = frames(), s = document.getElementById('scrub');
+  s.max = n; s.value = frame; s.disabled = !run; document.getElementById('play').disabled = !run;
+  document.getElementById('play').innerHTML = playing ? '&#10073;&#10073;' : '&#9654;';
+  document.getElementById('clock').textContent = run ? `${Math.round(frame*run.dt)} s` : '–';
+}
+function stop(){ playing = false; }
+function toggle(){ if (!run) return; if (frame >= frames()) frame = 0; playing = !playing; last = 0; setPlayer(); requestAnimationFrame(tick); }
+function tick(ts){
+  if (!playing) return;
+  if (last){ acc += (ts-last) * +document.getElementById('speed').value / 90; }
+  last = ts;
+  while (acc >= 1){ frame++; acc -= 1; }
+  if (frame >= frames()){ frame = frames(); playing = false; }
+  setPlayer(); draw(); if (playing) requestAnimationFrame(tick);
+}
+document.getElementById('play').onclick = toggle;
+document.getElementById('scrub').oninput = e => { frame = +e.target.value; playing = false; setPlayer(); draw(); };
+
+// ---- server calls: same origin when served by scenario_studio.py; opened as a file, the default local server
+const API = location.protocol.startsWith('http') ? '' : 'http://localhost:8000/';
+const NO_SERVER = 'cannot reach the studio server. Start it with "python scripts/scenario_studio.py" and open http://localhost:8000';
+async function generate(){
+  const err = document.getElementById('err'); err.textContent = '';
+  try {
+    const seed = 1 + Math.floor(Math.random()*100000);
+    const r = await fetch(`${API}generate?seed=${seed}&agents=${network==='sa' ? 1 : 5}`), d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    sector = d.sector.map(round1); areas = d.obstacles.map(o=>o.map(round1));
+    agents = d.agents.map(a=>({start: round1(a.start), goal: round1(a.goal)}));
+    sel = null; edited();
+  } catch (e) { err.textContent = e instanceof TypeError ? NO_SERVER : 'could not generate: ' + e.message; }
+}
+document.getElementById('gen').onclick = generate;
+document.getElementById('clear').onclick = () => {
+  const h = 67; sector = [[h,-h],[h,h],[-h,h],[-h,-h]]; areas = []; agents = []; sel = null; edited(); };
+
+document.getElementById('run').onclick = async () => {
+  const btn = document.getElementById('run'), err = document.getElementById('err');
+  err.textContent = '';
+  if (sector.length < 3) return err.textContent = 'the sector needs at least three corners';
+  if (!agents.length) return err.textContent = 'drag at least one aircraft onto the map';
+  btn.disabled = true; btn.textContent = 'flying… (a few seconds)';
+  try {
+    const body = {sector, obstacles: areas, agents, network};
+    const r = await fetch(API + 'run', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    run = {...d, scenario: JSON.parse(JSON.stringify(body))}; frame = 0;
+    document.getElementById('warn').innerHTML = (d.warnings||[]).map(w=>`<div>⚠ ${w}</div>`).join('');
+    showResult(d.metrics); document.getElementById('dl').disabled = false;
+    playing = false; toggle();
+  } catch (e) { err.textContent = e instanceof TypeError ? NO_SERVER : 'run failed: ' + e.message; }
+  finally { btn.disabled = false; btn.textContent = 'Fly it'; }
+};
+function showResult(m){
+  const ids = Object.keys(m).sort((a,b)=>+a.slice(2)-+b.slice(2));
+  const v = x => (x.intrusion_events||0)+(x.restricted_area_events||0)+(x.sector_exit_events||0);
+  const clean = ids.filter(i => m[i].waypoint_reached > 0 && !v(m[i])).length;
+  const rows = [`<tr><td class="k">clean flights</td><td class="${clean===ids.length?'okc':'badc'}">${clean} / ${ids.length}</td></tr>`];
+  ids.forEach(i => { const x = m[i], why = [];
+    if (!(x.waypoint_reached > 0)) why.push('no goal');
+    if (x.intrusion_events) why.push(`${x.intrusion_events} separation`);
+    if (x.restricted_area_events) why.push(`${x.restricted_area_events} area`);
+    if (x.sector_exit_events) why.push(`${x.sector_exit_events} sector`);
+    rows.push(`<tr><td class="k">${i}</td><td class="${why.length?'badc':'okc'}">${why.length ? why.join(', ') : 'clean'} · ${Math.round(x.flight_time)} s</td></tr>`); });
+  document.getElementById('result').innerHTML = rows.join('');
+}
+document.getElementById('dl').onclick = () => {
+  if (!run) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({...run.scenario, model: run.model, center: run.center,
+    tracks: run.tracks, metrics: run.metrics, warnings: run.warnings})], {type:'application/json'}));
+  a.download = 'run.json'; a.click(); URL.revokeObjectURL(a.href);
+};
+
+setNet('ma');
+new ResizeObserver(resize).observe(document.getElementById('wrap'));
+generate();
+</script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+{"ckpts": ["runs/student_v11_4M.pt", "runs/student_v11_2M.pt", "runs/student_v9_1M.pt", "runs/student_v3_4M.pt"], "assign": "runs/portfolio/assign_ckpt_mem.npy"}

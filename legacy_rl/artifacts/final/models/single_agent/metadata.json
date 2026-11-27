@@ -1,0 +1,33 @@
+{
+  "track": "single_agent",
+  "selected_at": "2026-10-06",
+  "checkpoint_sha256": "371794c26b318a66bb51931d18b18e65dcb8e09a6416b7e32343371b64a39508",
+  "normalization_sha256": "8eb5870dbd0347e3f461d6edc91b84bf8f863fb1484303425bfb43a6ee335267",
+  "source_run_directory": "runs/c4_full_20260912_102354",
+  "source_stage": "C4 @100k",
+  "official_evaluation": "artifacts/final/results/single_agent/official_seed42_1000_c4_100k.csv",
+  "official_evaluation_source": "runs/c4_full_20260912_102354/eval_100000/episodes.csv (pinned manifest 704a84c8; verified byte-identical to the official sequential harness over 100 episodes, max abs diff 0.0, on 2026-10-05)",
+  "selection_rationale": "655/1000 clean episodes, best of 31 evaluated checkpoints on the official seed-42 protocol; vs tqc-v1-c2 580, paired McNemar p=1.7e-9 (116 fixed, 41 broken). Also wins the multi-agent track out-of-selection (82.4% vs 75.1% clean agent-episodes). Known regression: sector containment.",
+  "runtime_versions_at_training": {
+    "gymnasium": "1.2.3",
+    "pettingzoo": "1.26.1",
+    "stable_baselines3": "2.9.0",
+    "sb3_contrib": "2.9.0",
+    "torch": "2.11.0+cu128",
+    "numpy": "2.2.6",
+    "shapely": "2.1.2"
+  },
+  "policy_id": "tqc-c4-100k",
+  "checkpoint": "artifacts/final/models/single_agent/tqc_c4_100k.zip",
+  "lineage": "tqc-v1-c2 (C2) -> C3 @825k -> C4 @100k",
+  "superseded_entry": {
+    "checkpoint_sha256": "0e974a2d81d985a32f20d4bc21ca5012fb1c2b8734f858889763795376adb326",
+    "normalization_sha256": "299f1f994a160731817af1d0c26dd5b6c6244d7a8161f3a26dfa39c229372afe",
+    "source_run_directory": "runs/20260814_010052_tqc_fixed_curriculum",
+    "source_stage": "C2",
+    "official_evaluation": "artifacts/final/results/single_agent/official_seed42_1000.csv",
+    "selection_rationale": "Best balanced completion/safety profile of six frozen SA C2 baselines on the official 1000-episode seed-42 protocol: 0.992 completion, lowest intrusion time (9.2s) and sector-exit time (5.6s) among completion-competitive algorithms.",
+    "id": "tqc-v1-c2",
+    "note": "Superseded 2026-10-06; files retained on disk and in git history for rollback."
+  }
+}

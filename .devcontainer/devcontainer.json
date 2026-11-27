@@ -1,0 +1,23 @@
+{
+  // GitHub Codespaces: installs the locked packages (PyTorch as CPU build), then starts the Scenario Studio on
+  // port 8000 and opens it. The networks come with the repository (models/*.pt).
+  "name": "BlueSky ATC Scenario Studio",
+  "image": "mcr.microsoft.com/devcontainers/python:3.11",
+  "hostRequirements": { "cpus": 2, "memory": "8gb" },
+  "containerEnv": {
+    "SDL_VIDEODRIVER": "dummy",
+    "MPLBACKEND": "Agg",
+    "QT_QPA_PLATFORM": "offscreen",
+    "PIP_DISABLE_PIP_VERSION_CHECK": "1"
+  },
+  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0 libgomp1 && pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu && grep -v '^torch==' requirements-lock.txt > /tmp/requirements.txt && pip install -r /tmp/requirements.txt",
+  "postStartCommand": "bash .devcontainer/start.sh",
+  "postAttachCommand": "bash .devcontainer/start.sh",
+  "forwardPorts": [8000],
+  "portsAttributes": {
+    "8000": { "label": "Scenario Studio", "onAutoForward": "openBrowser" }
+  },
+  "customizations": {
+    "vscode": { "extensions": ["ms-python.python", "ms-toolsai.jupyter"] }
+  }
+}

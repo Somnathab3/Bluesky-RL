@@ -1,0 +1,19 @@
+{
+  "python": "3.11.15",
+  "torch": "2.11.0+cu128",
+  "cuda": "12.8",
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "os": "Windows-10-10.0.26300-SP0",
+  "bluesky-simulator": "1.1.1",
+  "gymnasium": "1.2.3",
+  "pettingzoo": "1.26.1",
+  "numpy": "2.2.6",
+  "scipy": "1.17.1",
+  "shapely": "2.1.2",
+  "models": {
+    "models/ma_final.pt": "d1de5c2a01d9c61f07902067e5c2e4b5492304db5e1d16b2a18beea1689d2c5f",
+    "models/reference/student_ma_base.pt": "0ae85a7202eba6733b57d709bc48ffc4e5db8885f3b7d5e43173c927afdf5558",
+    "models/reference/student_sa_base.pt": "8cd69386c3e3223b1e7250e85a7d44ed1818ff36246a503a5dfd8549fd068678",
+    "models/sa_final.pt": "872135a7d09bb493cf5e4ced4e09f04399a23b7196c61c9c1b1160ee02c42b70"
+  }
+}

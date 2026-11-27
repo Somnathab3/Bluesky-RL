@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+.venv/
+runs/*
+!runs/portfolio/
+results/check*.csv
+legacy_rl/results/check*.csv
+.vscode/
+
+# LaTeX build files
+docs/paper/*.aux
+docs/paper/*.bbl
+docs/paper/*.blg
+docs/paper/*.log
+docs/paper/*.out
