@@ -50,6 +50,7 @@ td:last-child{text-align:right;font-family:var(--mono)}
 #warn div{margin-bottom:4px}
 #err{font-size:12px;color:var(--bad);margin-top:8px}
 .note{background:#1d2430;border:1px solid var(--line);border-radius:4px;padding:10px 12px;font-size:12px;color:var(--ink2);margin-top:16px}
+.quick{margin:0 0 4px}.quick ol{margin:6px 0 6px;padding-left:18px}.quick li{margin-bottom:3px}
 .okc{color:var(--ok)}.badc{color:var(--bad)}
 @media (max-width:820px){
   body{flex-direction:column;overflow:auto}
@@ -62,6 +63,14 @@ td:last-child{text-align:right;font-family:var(--mono)}
 <div id="side">
   <h1>Scenario Studio</h1>
   <div class="sub">Build an airspace, drop in aircraft, and watch the trained network fly them.</div>
+  <div class="note quick"><b>Quick start</b>
+    <ol>
+      <li><b>Random scenario</b> gives a sector, five areas and ten aircraft (one for single-agent).</li>
+      <li>Change anything: drag aircraft and areas <b>anywhere</b> on the map, move starts (dots) and goals
+        (rings), or <b>Clear</b> and build your own.</li>
+      <li>Press <b>Fly it</b> and watch the replay below the map.</li>
+    </ol>
+    Try the hard cases: crossing paths, starts close together, an area across a route.</div>
 
   <h2>1 &nbsp;Add</h2>
   <div class="tiles">
@@ -99,10 +108,12 @@ td:last-child{text-align:right;font-family:var(--mono)}
   <h2>Result</h2>
   <table id="result"><tr><td class="k">nothing flown yet</td><td></td></tr></table>
   <div class="row" style="margin-top:8px"><button id="dl" disabled>Download run</button></div>
+  <div class="help" id="saved"></div>
 
   <div class="note">A flight is <b>clean</b> when it reaches its goal with no other aircraft within 5 NM
     (centre to centre; the 2.5 NM rings touch), without entering a restricted area and without leaving the
-    sector. The networks were trained on sectors of 15,000&ndash;18,600 NM&sup2;, five areas, legs of
+    sector. Every run (the scenario and the result, nothing about you) is recorded to study the networks.
+    The networks were trained on sectors of 15,000&ndash;18,600 NM&sup2;, five areas, legs of
     50&ndash;95 NM and starts 10 NM apart; outside that, results say little about real performance.</div>
 </div>
 
@@ -372,7 +383,7 @@ async function generate(){
   const err = document.getElementById('err'); err.textContent = '';
   try {
     const seed = 1 + Math.floor(Math.random()*100000);
-    const r = await fetch(`${API}generate?seed=${seed}&agents=${network==='sa' ? 1 : 5}`), d = await r.json();
+    const r = await fetch(`${API}generate?seed=${seed}&agents=${network==='sa' ? 1 : 10}`), d = await r.json();
     if (!r.ok) throw new Error(d.error || r.status);
     sector = d.sector.map(round1); areas = d.obstacles.map(o=>o.map(round1));
     agents = d.agents.map(a=>({start: round1(a.start), goal: round1(a.goal)}));
@@ -397,6 +408,7 @@ document.getElementById('run').onclick = async () => {
     run = {...d, scenario: JSON.parse(JSON.stringify(body))}; frame = 0;
     document.getElementById('warn').innerHTML = (d.warnings||[]).map(w=>`<div>⚠ ${w}</div>`).join('');
     showResult(d.metrics); document.getElementById('dl').disabled = false;
+    document.getElementById('saved').textContent = d.run_id ? `recorded as run ${d.run_id}` : '';
     playing = false; toggle();
   } catch (e) { err.textContent = e instanceof TypeError ? NO_SERVER : 'run failed: ' + e.message; }
   finally { btn.disabled = false; btn.textContent = 'Fly it'; }

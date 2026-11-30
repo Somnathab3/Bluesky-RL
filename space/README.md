@@ -33,7 +33,8 @@ for ten aircraft), so the Space runs on CPU hardware.
 
 ## Quick start
 
-1. Press **Random scenario**: a sector, five restricted areas and aircraft drawn from the training generator.
+1. Press **Random scenario**: a sector, five restricted areas and ten aircraft (one with **Single-agent**) drawn
+   from the training generator. The multi-agent network was trained with ten aircraft.
 2. Keep **Multi-agent** selected and press **Fly it**.
 3. Watch the replay (▶, speed 0.5×–4×). The result table shows each aircraft as **clean** with its flight time, or
    lists what went wrong (no goal, separation, area, sector exit). **Download run** saves the scenario and the
@@ -65,6 +66,20 @@ curl -s -X POST -H 'Content-Type: application/json' --data @request.json "$URL/r
 ```
 Each line is one aircraft: goal reached (1.0), intrusion events (0.0 is clean), flight time in seconds. Use
 `"network": "sa"` with one aircraft for the single-agent network.
+
+## Recorded runs
+
+Every run is saved as one JSON file: the scenario as drawn (sector, areas, starts and goals), the network, every
+aircraft's track and the scored metrics. Nothing about the visitor is stored. The page shows the id under
+**Result** (`recorded as run 20261130T020512Z-588b10`).
+
+- The files are written to `runs/studio/<date>/<run_id>.json` and pushed every 5 minutes to the private dataset
+  [`somnathab3/atc-scenario-studio-runs`](https://huggingface.co/datasets/somnathab3/atc-scenario-studio-runs),
+  so they survive restarts. This needs a Space secret `HF_TOKEN` (Settings → Variables and secrets) with write
+  access to that dataset. Without it, runs are kept only until the Space restarts.
+- Download them all: `hf download somnathab3/atc-scenario-studio-runs --repo-type dataset --local-dir studio_runs`.
+- Locally, runs go to `runs/studio/` (set `STUDIO_RUNS_DIR` to change it); set `STUDIO_RUNS_REPO` and `HF_TOKEN` to
+  push them as well.
 
 **Run it locally** (from a clone of [the GitHub repository](https://github.com/Somnathab3/Bluesky-RL)):
 ```bash

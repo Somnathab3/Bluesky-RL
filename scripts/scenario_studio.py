@@ -67,6 +67,47 @@ DEVICE = "auto"
 NETWORKS = {"ma": REPO / "models" / "ma_final.pt", "sa": REPO / "models" / "sa_final.pt"}
 EVENT_KEYS = ("intrusion_events", "restricted_area_events", "sector_exit_events")
 
+# Every successful run is saved as one JSON file (scenario, tracks, metrics) in RUNS_DIR.
+# With STUDIO_RUNS_REPO (a Hugging Face dataset id) and HF_TOKEN set, as on the Space, the
+# folder is also pushed to that dataset every few minutes, so runs survive restarts.
+RUNS_DIR = Path(os.environ.get("STUDIO_RUNS_DIR", REPO / "runs" / "studio"))
+
+
+def record_run(request, result):
+    """Write one run to RUNS_DIR and return its id; never fails the run itself."""
+    import datetime
+    import uuid
+    now = datetime.datetime.now(datetime.timezone.utc)
+    run_id = now.strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:6]
+    try:
+        day = RUNS_DIR / now.strftime("%Y-%m-%d")
+        day.mkdir(parents=True, exist_ok=True)
+        (day / f"{run_id}.json").write_text(json.dumps(
+            {"run_id": run_id, "time_utc": now.isoformat(), "network": request.get("network"),
+             "sector": request.get("sector"), "obstacles": request.get("obstacles"),
+             "agents": request.get("agents"), **result}))
+        return run_id
+    except OSError as exc:
+        sys.stderr.write(f"  could not record run: {exc}\n")
+        return None
+
+
+def start_run_upload():
+    repo = os.environ.get("STUDIO_RUNS_REPO")
+    if not repo:
+        return
+    if not os.environ.get("HF_TOKEN"):
+        print(f"  runs: STUDIO_RUNS_REPO={repo} but no HF_TOKEN; runs stay in {RUNS_DIR} only")
+        return
+    try:
+        from huggingface_hub import CommitScheduler
+        RUNS_DIR.mkdir(parents=True, exist_ok=True)
+        CommitScheduler(repo_id=repo, repo_type="dataset", folder_path=RUNS_DIR,
+                        path_in_repo="runs", every=5, private=True)
+        print(f"  runs: pushed to the dataset {repo} every 5 min")
+    except Exception as exc:  # the studio still works without the upload
+        print(f"  runs: upload to {repo} disabled ({type(exc).__name__}: {exc})")
+
 
 def _policy(path=None):
     """Load each network once; a checkpoint takes a few seconds."""
@@ -344,6 +385,7 @@ class Handler(BaseHTTPRequestHandler):
                 traceback.print_exc()
                 return self._send(500, json.dumps(
                     {"error": f"{type(exc).__name__}: {exc}"}))
+        result["run_id"] = record_run(req, result)
         self._send(200, json.dumps(result))
 
     def log_message(self, fmt, *args):
@@ -393,6 +435,8 @@ def main():
     print(f"  device: {resolved}  ({name})")
     print(f"  policy: {MODEL.name} (submitted network), one call per aircraft")
     print("  the checkpoint loads on the first run, which takes a few seconds")
+    print(f"  runs: each one saved in {RUNS_DIR}")
+    start_run_upload()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
