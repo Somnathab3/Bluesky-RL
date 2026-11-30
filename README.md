@@ -151,7 +151,10 @@ the network and press **Fly it**. One aircraft flies the single-agent environmen
 The replay shows each aircraft with its 2.5 NM ring, red from the moment it has a violation, and the page warns when
 the scenario is outside the range the networks were trained on.
 
-**In the browser, without installing anything:** on GitHub, **Code → Codespaces → Create codespace on main**. The
+**Online, without installing anything:** [huggingface.co/spaces/somnathab3/atc-scenario-studio](https://huggingface.co/spaces/somnathab3/atc-scenario-studio)
+(CPU; a ten-aircraft run takes about 15 s). Usage and test commands: [space/README.md](space/README.md).
+
+**In a Codespace:** on GitHub, **Code → Codespaces → Create codespace on main**. The
 codespace installs the packages (about 5 minutes the first time), starts the studio and opens it. To share it, make
 port 8000 public (Ports tab → right-click → Port visibility → Public, or
 `gh codespace ports visibility 8000:public -c <codespace-name>`); the link works while the codespace runs.
