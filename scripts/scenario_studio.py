@@ -36,7 +36,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from core.scenario import (AgentSpec, Obstacle, Scenario,  # noqa: E402
+from core.scenario import (AgentSpec, Obstacle, Route, Scenario,  # noqa: E402
                            ScenarioGenerator, agent_callsigns)
 
 PAGE = Path(__file__).with_suffix(".html")
@@ -60,6 +60,7 @@ ENVELOPE = {
 CENTER = (52.0, 4.0)
 AGENT_SPEED = 150.0
 EPISODE_BUDGET_S = 3000.0   # the rules fix this
+N_INTRUDERS = 10            # scripted traffic around a single aircraft, as in the competition SA env
 
 _lock = threading.Lock()
 _bundles = {}
@@ -142,7 +143,8 @@ def generate(seed, n_agents=5):
     import numpy as np
 
     gen = ScenarioGenerator(n_obstacles=ENVELOPE["n_obstacles"],
-                            n_intruders=0, n_agents=n_agents, center=CENTER)
+                            n_intruders=N_INTRUDERS if n_agents == 1 else 0,
+                            n_agents=n_agents, center=CENTER)
     sc = gen.generate(np.random.default_rng(int(seed)))
     return {
         "seed": int(seed),
@@ -150,7 +152,22 @@ def generate(seed, n_agents=5):
         "obstacles": [[latlon_to_nm(v) for v in o.vertices] for o in sc.obstacles],
         "agents": [{"start": latlon_to_nm(a.start), "goal": latlon_to_nm(a.goal)}
                    for a in sc.agents],
+        "intruders": [{"route": [latlon_to_nm(p) for p in r.waypoints], "speed": r.speed}
+                      for r in sc.intruder_routes],
     }
+
+
+def make_intruders(sector, obstacles, agent, seed=None):
+    """Scripted traffic for a drawn single-aircraft scenario: the competition generator's own
+    routes (sector edge to sector edge, clear of the areas, crossing near the aircraft's leg)."""
+    import numpy as np
+    from shapely.geometry import Polygon
+    gen = ScenarioGenerator(n_intruders=N_INTRUDERS, center=CENTER)
+    sector_poly = Polygon(sector).buffer(0)
+    obstacle_polys = [Polygon(o).buffer(0) for o in obstacles if len(o) >= 3]
+    routes = gen._generate_routes(np.random.default_rng(seed), sector_poly, obstacle_polys,
+                                  tuple(agent["start"]), tuple(agent["goal"]))
+    return [{"route": [latlon_to_nm(p) for p in r.waypoints], "speed": r.speed} for r in routes]
 
 
 def _poly_area_nm2(pts):
@@ -211,7 +228,7 @@ def check_envelope(sector, obstacles, agents):
     return out
 
 
-def build_scenario(sector, obstacles, agents):
+def build_scenario(sector, obstacles, agents, intruders=()):
     ids = agent_callsigns(len(agents))
     return Scenario(
         center=CENTER,
@@ -224,19 +241,25 @@ def build_scenario(sector, obstacles, agents):
                           heading=_bearing(a["start"], a["goal"]),
                           speed=AGENT_SPEED)
                 for i, a in enumerate(agents)],
-        intruder_routes=[],
+        intruder_routes=[Route(ac_id=f"AC{i + 1}", waypoints=[nm_to_latlon(p) for p in r["route"]],
+                               speed=float(r["speed"]))
+                         for i, r in enumerate(intruders)],
     )
 
 
-def fly(sector, obstacles, agents, model=None):
+def fly(sector, obstacles, agents, model=None, intruders=None):
     """Run one episode and return the trajectories and the scored metrics. Each track point is
-    [lat, lon, heading, violation events so far]."""
+    [lat, lon, heading, violation events so far]. One aircraft flies the single-agent env among
+    scripted intruders: the given ones, or N_INTRUDERS new ones when none are given."""
     import bluesky as bs
     from atc_agent.ma_env import AtcZooEnv
 
     model = Path(model or MODEL)
     bundle = _policy(model)
-    scenario = build_scenario(sector, obstacles, agents)
+    if len(agents) == 1 and not intruders:
+        intruders = make_intruders(sector, obstacles, agents[0])
+    intruders = intruders if len(agents) == 1 else []
+    scenario = build_scenario(sector, obstacles, agents, intruders)
     if len(agents) == 1:   # the competition MA env needs 2+ aircraft; one aircraft flies the SA env
         from atc_agent.config import ReplayConfig
         env = bundle.make_env(replay_cfg=ReplayConfig(enabled=False, skip_doomed=False))
@@ -247,7 +270,8 @@ def fly(sector, obstacles, agents, model=None):
         env.unwrapped._fixed_scenario = scenario
         obs, _ = env.reset()
         if len(agents) == 1:
-            return _fly_single(env, bundle, obs, scenario.agents[0].ac_id, sector, obstacles, agents, model)
+            return _fly_single(env, bundle, obs, scenario.agents[0].ac_id, sector, obstacles, agents,
+                               model, intruders)
         ids = list(env.agents)
         tracks = {a: [] for a in ids}
         metrics, ev = {}, {a: 0 for a in ids}
@@ -292,19 +316,27 @@ def _dt(tracks, metrics):
     return round(max(m.get("flight_time", 0.0) for m in metrics.values()) / max(n, 1), 2) if metrics else 1.0
 
 
-def _fly_single(env, bundle, obs, ac, sector, obstacles, agents, model):
+def _fly_single(env, bundle, obs, ac, sector, obstacles, agents, model, intruders):
     import bluesky as bs
     track, done, info = [], False, {}
+    ids = list(env.unwrapped.intruder_ids)
+    others = {i: [] for i in ids}     # scripted traffic; a track ends when BlueSky removes the aircraft
     while True:
         k = bs.traf.id2idx(ac)
         track.append([round(float(bs.traf.lat[k]), 5), round(float(bs.traf.lon[k]), 5),
                       round(float(bs.traf.hdg[k]), 1), _events(info)])
+        for i in ids:
+            j = bs.traf.id2idx(i)
+            if j >= 0 and len(others[i]) == len(track) - 1:
+                others[i].append([round(float(bs.traf.lat[j]), 5), round(float(bs.traf.lon[j]), 5),
+                                  round(float(bs.traf.hdg[j]), 1)])
         if done:
             break
         obs, _, t, tr, info = env.step(bundle.act(obs)); done = t or tr
     metrics = {ac: {k: float(v) for k, v in info.items() if isinstance(v, (int, float))}}
     return {"center": CENTER, "model": model.name, "dt": _dt({ac: track}, metrics), "tracks": {ac: track},
-            "metrics": metrics, "warnings": check_envelope(sector, obstacles, agents)}
+            "metrics": metrics, "warnings": check_envelope(sector, obstacles, agents),
+            "intruders": intruders, "intruder_tracks": others}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -365,6 +397,12 @@ class Handler(BaseHTTPRequestHandler):
         sector = req.get("sector") or []
         obstacles = req.get("obstacles") or []
         agents = req.get("agents") or []
+        intruders = req.get("intruders") or None
+        if intruders is not None and (len(intruders) > 20 or any(
+                not isinstance(r, dict) or not 2 <= len(r.get("route") or []) <= 10
+                or not 50 <= float(r.get("speed", 0)) <= 300 for r in intruders)):
+            return self._send(400, json.dumps(
+                {"error": "intruders: at most 20, each a route of 2-10 points and a speed of 50-300 m/s"}))
         if len(sector) < 3:
             return self._send(400, json.dumps(
                 {"error": "the sector needs at least three points"}))
@@ -379,7 +417,7 @@ class Handler(BaseHTTPRequestHandler):
         # BlueSky is a process-wide singleton: one episode at a time.
         with _lock:
             try:
-                result = fly(sector, obstacles, agents, NETWORKS[net] if net else None)
+                result = fly(sector, obstacles, agents, NETWORKS[net] if net else None, intruders)
             except Exception as exc:  # surface it in the page, not just the console
                 import traceback
                 traceback.print_exc()

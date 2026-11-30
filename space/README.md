@@ -33,16 +33,19 @@ for ten aircraft), so the Space runs on CPU hardware.
 
 ## Quick start
 
-1. Press **Random scenario**: a sector, five restricted areas and ten aircraft (one with **Single-agent**) drawn
-   from the training generator. The multi-agent network was trained with ten aircraft.
+1. Press **Random scenario**: a sector, five restricted areas and ten aircraft drawn from the training generator
+   (the multi-agent network was trained with ten). With **Single-agent** it gives one aircraft, flown by the
+   network, among ten scripted intruders (grey) on fixed routes, as in the competition's single-agent track.
 2. Keep **Multi-agent** selected and press **Fly it**.
 3. Watch the replay (▶, speed 0.5×–4×). The result table shows each aircraft as **clean** with its flight time, or
    lists what went wrong (no goal, separation, area, sector exit). **Download run** saves the scenario and the
    result as JSON.
 4. Now change something: drag an area onto a flight path, or move two starts close together, and fly it again.
 
-One aircraft flies the single-agent environment (the other traffic is scripted), two or more aircraft fly the
-multi-agent one with one shared network.
+One aircraft flies the single-agent environment among ten scripted intruders: the ones shown with a random
+scenario, or, for a scenario you drew, new routes from the competition's generator (sector edge to sector edge,
+clear of the areas, crossing near your aircraft's route). Flying the same scenario again keeps the same traffic.
+Two or more aircraft fly the multi-agent environment with one shared network.
 
 ## How to test it
 

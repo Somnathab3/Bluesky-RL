@@ -65,7 +65,8 @@ td:last-child{text-align:right;font-family:var(--mono)}
   <div class="sub">Build an airspace, drop in aircraft, and watch the trained network fly them.</div>
   <div class="note quick"><b>Quick start</b>
     <ol>
-      <li><b>Random scenario</b> gives a sector, five areas and ten aircraft (one for single-agent).</li>
+      <li><b>Random scenario</b> gives a sector, five areas and ten aircraft. With <b>Single-agent</b> it gives
+        one aircraft and ten scripted intruders (grey), as in the competition.</li>
       <li>Change anything: drag aircraft and areas <b>anywhere</b> on the map, move starts (dots) and goals
         (rings), or <b>Clear</b> and build your own.</li>
       <li>Press <b>Fly it</b> and watch the replay below the map.</li>
@@ -132,7 +133,7 @@ td:last-child{text-align:right;font-family:var(--mono)}
 // ---- geometry (all scenario coordinates are [north, east] in NM from the sector centre)
 const SPAN = 200;                         // NM shown across the shorter canvas side
 const LEG = [50, 95], SECTOR = [15000, 18600], AREA = [5, 2600], REACH = 243;
-const COL = {ok:'#4cc08a', warn:'#e0a83c', bad:'#f07a63', ac:'#6ea3f5', area:'#e0a83c'};
+const COL = {ok:'#4cc08a', warn:'#e0a83c', bad:'#f07a63', ac:'#6ea3f5', area:'#e0a83c', traffic:'#9aa4b1'};
 const polyArea = p => { let s=0; for (let i=0;i<p.length;i++){ const q=p[(i+1)%p.length]; s+=p[i][0]*q[1]-q[0]*p[i][1]; } return Math.abs(s)/2; };
 const inside = (pt, poly) => { let c=false; for (let i=0,j=poly.length-1;i<poly.length;j=i++){
   const [yi,xi]=poly[i],[yj,xj]=poly[j];
@@ -145,7 +146,7 @@ const polyDist = (p, poly) => inside(p, poly) ? 0 :
   Math.min(...poly.map((a,i)=>segDist(p,a,poly[(i+1)%poly.length])[0]));
 
 // ---- state
-let sector = [], areas = [], agents = [];
+let sector = [], areas = [], agents = [], intruders = [], fresh = false;   // fresh: an unedited random scenario   // intruders: scripted traffic for one aircraft
 let network = 'ma', sel = null, drag = null, ghost = null;
 let run = null, frame = 0, playing = false, last = 0, acc = 0;
 const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
@@ -161,7 +162,7 @@ const nm = (x,y) => [(H/2 - y)/S, (x - W/2)/S];
 const evNm = e => { const r = cv.getBoundingClientRect(); return nm(e.clientX-r.left, e.clientY-r.top); };
 const round1 = p => [Math.round(p[0]*10)/10, Math.round(p[1]*10)/10];
 
-function edited(){ const had = run; run = null; stop(); setPlayer(); document.getElementById('dl').disabled = true;
+function edited(keep){ const had = run; run = null; if (!keep){ intruders = []; fresh = false; } stop(); setPlayer(); document.getElementById('dl').disabled = true;
   if (had) document.getElementById('result').innerHTML = '<tr><td class="k">edited &mdash; fly again</td><td></td></tr>';
   draw(); }
 
@@ -250,10 +251,12 @@ function setNet(n){ network = n;
   document.getElementById('net-sa').classList.toggle('on', n==='sa');
   document.getElementById('netnote').textContent = n==='ma'
     ? 'ma_final.pt: trained with ten aircraft resolving conflicts with each other.'
-    : 'sa_final.pt: trained as one aircraft among other traffic. One aircraft flies the single-agent environment.';
+    : 'sa_final.pt: one aircraft (blue) controlled by the network among ten scripted intruders (grey) that fly fixed routes, as in the competition.';
 }
-document.getElementById('net-ma').onclick = () => setNet('ma');
-document.getElementById('net-sa').onclick = () => setNet('sa');
+// switching network on an unedited random scenario draws a new one with the right traffic for it
+const pick = n => { const changed = n !== network; setNet(n); if (changed && fresh) generate(); };
+document.getElementById('net-ma').onclick = () => pick('ma');
+document.getElementById('net-sa').onclick = () => pick('sa');
 
 // ---- scenario checks shown before flying (the server repeats them after the run)
 function checks(){
@@ -310,6 +313,14 @@ function draw(){
   areas.forEach((a,i)=>{ polyPath(a); ctx.fillStyle='rgba(224,168,60,.22)'; ctx.fill();
     ctx.strokeStyle = sel&&sel.type==='area'&&sel.a===i ? '#fff' : COL.area; ctx.lineWidth=2; ctx.stroke(); corners(a, COL.area); });
 
+  if (agents.length === 1 && intruders.length && !run){
+    ctx.setLineDash([2,4]); ctx.strokeStyle='rgba(154,164,177,.55)'; ctx.lineWidth=1.2;
+    intruders.forEach((r,i)=>{ ctx.beginPath(); r.route.forEach((p,k)=>{ const q=px(p); k?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]); }); ctx.stroke(); });
+    ctx.setLineDash([]);
+    intruders.forEach((r,i)=>{ const a=r.route[0], b=r.route[1], q=px(a);
+      plane(q, Math.atan2(b[1]-a[1], b[0]-a[0])*180/Math.PI, COL.traffic, 5);
+      ctx.fillStyle='#7d8794'; ctx.font='10px ui-monospace,monospace'; ctx.fillText('AC'+(i+1), q[0]+7, q[1]+11); });
+  }
   const live = run ? null : true;
   agents.forEach((a,i)=>{
     const s=px(a.start), g=px(a.goal), d=dist(a.start,a.goal);
@@ -339,6 +350,17 @@ function draw(){
 // ---- the flown run: trails, aircraft, 2.5 NM rings; red from the moment an aircraft has a violation
 function toNm(ll){ const c=run.center; return [(ll[0]-c[0])*60, (ll[1]-c[1])*60*Math.cos(c[0]*Math.PI/180)]; }
 function drawRun(){
+  Object.entries(run.intruder_tracks || {}).forEach(([id, t])=>{
+    if (!t.length) return;
+    const n = Math.min(frame, t.length-1);
+    ctx.strokeStyle='rgba(154,164,177,.35)'; ctx.lineWidth=1.2; ctx.beginPath();
+    for (let k=0;k<=n;k++){ const q=px(toNm(t[k])); k?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]); } ctx.stroke();
+    if (frame > t.length-1) return;               // left the simulation
+    const q = px(toNm(t[n]));
+    plane(q, t[n][2], COL.traffic, 6);
+    ctx.strokeStyle='rgba(154,164,177,.6)'; ctx.lineWidth=1; ctx.beginPath(); ctx.arc(q[0],q[1],2.5*S,0,7); ctx.stroke();
+    ctx.fillStyle='#7d8794'; ctx.font='10px ui-monospace,monospace'; ctx.fillText(id, q[0]+8, q[1]+12);
+  });
   const ids = Object.keys(run.tracks).sort((a,b)=>+a.slice(2)-+b.slice(2));
   ids.forEach(id=>{
     const t = run.tracks[id]; if (!t.length) return;
@@ -387,7 +409,7 @@ async function generate(){
     if (!r.ok) throw new Error(d.error || r.status);
     sector = d.sector.map(round1); areas = d.obstacles.map(o=>o.map(round1));
     agents = d.agents.map(a=>({start: round1(a.start), goal: round1(a.goal)}));
-    sel = null; edited();
+    sel = null; edited(true); intruders = d.intruders || []; fresh = true; draw();
   } catch (e) { err.textContent = e instanceof TypeError ? NO_SERVER : 'could not generate: ' + e.message; }
 }
 document.getElementById('gen').onclick = generate;
@@ -402,10 +424,12 @@ document.getElementById('run').onclick = async () => {
   btn.disabled = true; btn.textContent = 'flying… (a few seconds)';
   try {
     const body = {sector, obstacles: areas, agents, network};
+    if (agents.length === 1 && intruders.length) body.intruders = intruders;   // same traffic as shown
     const r = await fetch(API + 'run', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || r.status);
     run = {...d, scenario: JSON.parse(JSON.stringify(body))}; frame = 0;
+    if (agents.length === 1) intruders = d.intruders || [];   // fly again: the same traffic
     document.getElementById('warn').innerHTML = (d.warnings||[]).map(w=>`<div>⚠ ${w}</div>`).join('');
     showResult(d.metrics); document.getElementById('dl').disabled = false;
     document.getElementById('saved').textContent = d.run_id ? `recorded as run ${d.run_id}` : '';
@@ -430,7 +454,8 @@ document.getElementById('dl').onclick = () => {
   if (!run) return;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify({...run.scenario, model: run.model, center: run.center,
-    tracks: run.tracks, metrics: run.metrics, warnings: run.warnings})], {type:'application/json'}));
+    tracks: run.tracks, metrics: run.metrics, warnings: run.warnings,
+    intruders: run.intruders, intruder_tracks: run.intruder_tracks})], {type:'application/json'}));
   a.download = 'run.json'; a.click(); URL.revokeObjectURL(a.href);
 };
 
