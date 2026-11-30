@@ -11,7 +11,14 @@ checkpoint.
 WHAT IT RUNS
 ------------
 The submitted ``StudentPolicy`` (default models/ma_final.pt) flying every aircraft in ``AtcZooEnv`` with its own observation, the
-same stack the official evaluation uses. One query per aircraft, not batched.
+same stack the official evaluation uses. One query per aircraft, not batched. A single aircraft flies the
+single-agent environment instead, among N_INTRUDERS scripted intruders, as in the competition's SA track.
+
+RECORDED RUNS
+-------------
+Every successful run is written to RUNS_DIR as JSON (scenario, intruders, tracks, metrics; nothing about the
+visitor) and its id is returned to the page. On the Hugging Face Space the folder is also pushed to a private
+dataset (STUDIO_RUNS_REPO, needs the HF_TOKEN secret).
 
 WHAT IT DOES NOT TELL YOU
 -------------------------
@@ -94,6 +101,9 @@ def record_run(request, result):
 
 
 def start_run_upload():
+    """Push RUNS_DIR to the dataset STUDIO_RUNS_REPO every 5 minutes, in a background thread.
+
+    Does nothing without STUDIO_RUNS_REPO (local use); without HF_TOKEN the runs stay on disk only."""
     repo = os.environ.get("STUDIO_RUNS_REPO")
     if not repo:
         return
@@ -162,6 +172,8 @@ def make_intruders(sector, obstacles, agent, seed=None):
     routes (sector edge to sector edge, clear of the areas, crossing near the aircraft's leg)."""
     import numpy as np
     from shapely.geometry import Polygon
+    # _generate_routes is the generator's internal step; reusing it keeps drawn scenarios' traffic
+    # identical in kind to the competition's. Both work in the same (north, east) NM frame as the page.
     gen = ScenarioGenerator(n_intruders=N_INTRUDERS, center=CENTER)
     sector_poly = Polygon(sector).buffer(0)
     obstacle_polys = [Polygon(o).buffer(0) for o in obstacles if len(o) >= 3]
@@ -258,7 +270,7 @@ def fly(sector, obstacles, agents, model=None, intruders=None):
     bundle = _policy(model)
     if len(agents) == 1 and not intruders:
         intruders = make_intruders(sector, obstacles, agents[0])
-    intruders = intruders if len(agents) == 1 else []
+    intruders = intruders if len(agents) == 1 else []   # the MA env has no scripted traffic
     scenario = build_scenario(sector, obstacles, agents, intruders)
     if len(agents) == 1:   # the competition MA env needs 2+ aircraft; one aircraft flies the SA env
         from atc_agent.config import ReplayConfig
@@ -423,7 +435,7 @@ class Handler(BaseHTTPRequestHandler):
                 traceback.print_exc()
                 return self._send(500, json.dumps(
                     {"error": f"{type(exc).__name__}: {exc}"}))
-        result["run_id"] = record_run(req, result)
+        result["run_id"] = record_run(req, result)   # None if the disk write failed
         self._send(200, json.dumps(result))
 
     def log_message(self, fmt, *args):

@@ -147,7 +147,8 @@ python scripts/scenario_studio.py                              # multi-agent net
 python scripts/scenario_studio.py --model models/sa_final.pt   # single-agent network
 ```
 Drag restricted areas and aircraft onto the map, drag any corner, area, start or goal to change the scenario, choose
-the network and press **Fly it**. One aircraft flies the single-agent environment, two or more the multi-agent one.
+the network and press **Fly it**. One aircraft flies the single-agent environment among ten scripted intruders,
+as in the competition; two or more fly the multi-agent one. Every run is saved as JSON in `runs/studio/`.
 The replay shows each aircraft with its 2.5 NM ring, red from the moment it has a violation, and the page warns when
 the scenario is outside the range the networks were trained on.
 
