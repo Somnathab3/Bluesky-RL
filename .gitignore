@@ -15,3 +15,7 @@ docs/paper/*.bbl
 docs/paper/*.blg
 docs/paper/*.log
 docs/paper/*.out
+
+# evaluation package (share as a zip, not in git)
+bluesky-rl-eval/
+*.zip

@@ -128,8 +128,10 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--env", choices=["sa", "ma"], default="sa")
     p.add_argument("--episodes", type=int, default=N_EPISODES)
+    p.add_argument("--seed", type=int, default=SEED, help="scenario seed, set on the first reset only (official: 42)")
     p.add_argument("--out", default=None)
     args = p.parse_args()
+    globals()["SEED"] = args.seed
 
     act = load_policy(args.env)
     run = run_single_agent if args.env == "sa" else run_multi_agent

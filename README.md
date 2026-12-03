@@ -137,6 +137,20 @@ python scripts/evaluate_official_sa_parallel.py --workers 16 --out results/check
     --check results/official_sa_seed42.csv           # parallel: 201 s, checked byte for byte
 ```
 
+**Any seed.** `--seed N` runs the same protocol on another scenario stream (default 42, the official one), and
+`scripts/evaluate_seeds.py` flies it on several seeds in parallel workers, with the same flights as the sequential
+runner:
+```bash
+python -m scripts.evaluate_competition --env ma --seed 510511 --episodes 1000
+python scripts/evaluate_seeds.py --env ma --seeds 510511 662607 --episodes 1000 --workers 16 --out results/seeds
+```
+[notebooks/evaluate_seeds.ipynb](notebooks/evaluate_seeds.ipynb) does this for the seeds, episode count and networks
+set in its first cell, checks the model hashes and the protocol, and computes every table from its own runs (official
+metrics per seed and pooled, failure types, optional GIFs). Setup: [RUN_EVALUATION.md](RUN_EVALUATION.md).
+
+CSVs written on another machine can differ from the submitted files in line endings and in the last digit of
+`total_reward` (our training reward, not a competition metric); the official metrics are identical.
+
 **Notebook.** [notebooks/run_models.ipynb](notebooks/run_models.ipynb) loads both networks, flies official episodes,
 compares them with the submitted files, records the GIFs and flies a scenario you define in code (sector, restricted
 areas, start and goal per aircraft, in NM). It is saved with its outputs.
